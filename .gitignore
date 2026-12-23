@@ -1,9 +1,13 @@
 # 密钥与本地配置
 keys.json
+credentials.json
+admin_session.json
 .env
 .env.*
 !deploy/.env.example
 *.key
+*.pem
+*.crt
 
 # 数据库及备份
 data.sqlite3*

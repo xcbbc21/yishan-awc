@@ -79,7 +79,7 @@ cd clients/web && npm run dev          # Web：http://127.0.0.1:5173
 - 需要本地开启登录时，可在启动前设置 `YISHAN_AWC_REQUIRE_AUTH=1` 和 `YISHAN_AWC_ADMIN_PASSWORD`（至少 8 位）。
 - 端口被占用时：`API_PORT=8780 WEB_PORT=5174 ./scripts/dev.sh`。
 - 前端生产构建：`cd clients/web && npm run build`（产物在 `clients/web/dist/`）。
-- 本地部署启动的 API 可用 `python3 scripts/deploy.py --mode local --stop` 停止。
+- 本地部署启动的 API 可用 `python3 scripts/deploy.py --mode local --stop` 停止；服务端完整卸载可使用 `python3 scripts/deploy.py --mode local|cloud --uninstall`（支持 `--dry-run` 预览，默认保留数据库，加 `--purge-data` 连同数据一起删除）。
 
 ## 功能概览
 
@@ -271,7 +271,7 @@ python3 scripts/admin_cli.py --endpoint https://你的域名 system
 
 ## 接口一览
 
-服务端只提供 API 与接口文档。`/docs` 为自动生成的接口文档，`/openapi.json` 为 OpenAPI 描述，契约快照在 `contracts/openapi.json`。
+服务端只提供 API 与接口文档。本地模式默认开放 `/docs` 与 `/openapi.json`，云端开启认证后默认关闭公网文档暴露（如需开启可设 `YISHAN_AWC_EXPOSE_DOCS=1`）；契约快照在 `contracts/openapi.json`。
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
@@ -323,3 +323,7 @@ npm run test:e2e
 - 服务端测试校验实际接口与 `contracts/openapi.json` 一致，并校验服务端不托管 HTML。
 - Web 测试覆盖类型检查、核心日历逻辑单测以及 Playwright 端到端流程。
 - 修改服务端接口后，执行 `.venv/bin/python scripts/export_openapi.py` 更新契约，再运行 `cd clients/web && npm run gen:api` 更新前端类型。
+
+## 开源协议
+
+本项目采用 [MIT License](LICENSE) 开源。
