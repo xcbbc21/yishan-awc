@@ -1,0 +1,265 @@
+import json
+import sqlite3
+from datetime import datetime, timezone
+
+from fastapi import HTTPException
+
+from ..config import TERMINAL_STATUSES
+from ..db import connect
+from ..schemas import Event
+from .audit import record_audit
+
+ALLOWED_STATUS = {
+    'started': ['running'],
+    'progress': ['running'],
+    'blocked': ['blocked'],
+    'finished': ['completed', 'failed', 'cancelled'],
+}
+
+
+def transition_allowed(current_status, event_type, new_status):
+    """State machine. Terminal states never transition back or accept new state events."""
+    if current_status in TERMINAL_STATUSES:
+        return False
+    if event_type == 'started':
+        return False
+    if event_type in ('progress', 'blocked'):
+        return current_status in ('running', 'blocked') and new_status in ('running', 'blocked')
+    if event_type == 'finished':
+        return current_status in ('running', 'blocked') and new_status in TERMINAL_STATUSES
+    return False
+
+
+def recompute_task_snapshot(c, tid, now):
+    """Rebuild a task snapshot from remaining applied events after a deletion.
+
+    Returns (task_exists, applied_event_count, remaining_event_count).
+    If no applied event remains, the task and any leftover late events are removed.
+    """
+    applied = c.execute(
+        'SELECT * FROM events WHERE task_id=? AND applied=1 ORDER BY occurred_at ASC, rowid ASC',
+        (tid,),
+    ).fetchall()
+    remaining = c.execute('SELECT count(*) FROM events WHERE task_id=?', (tid,)).fetchone()[0]
+    if not applied:
+        c.execute('DELETE FROM events WHERE task_id=?', (tid,))
+        c.execute('DELETE FROM tasks WHERE id=?', (tid,))
+        return False, 0, 0
+    first = applied[0]
+    last = applied[-1]
+    first_payload = json.loads(first['payload'])
+    last_payload = json.loads(last['payload'])
+    created = first['occurred_at'] or first_payload.get('occurred_at')
+    last_occ = last['occurred_at'] or last_payload.get('occurred_at')
+    status = last_payload.get('status', 'running')
+    finished = last_occ if status in TERMINAL_STATUSES else None
+    updated = last['received_at'] or now
+    c.execute(
+        'UPDATE tasks SET status=?, occurred_at=?, payload=?, created_at=?, updated_at=?, finished_at=? WHERE id=?',
+        (status, last_occ, last['payload'], created, updated, finished, tid),
+    )
+    return True, len(applied), remaining
+
+
+def serialize_event_row(r):
+    item = dict(json.loads(r['payload']))
+    item.update(agent=r['agent'], received_at=r['received_at'], applied=bool(r['applied']), late=bool(r['late']))
+    return item
+
+
+def _matches_query(item, q):
+    if not q:
+        return True
+    needle = q.casefold()
+    fields = ('title', 'summary', 'outcome', 'blocker', 'next_action')
+    return any(needle in str(item.get(f) or '').casefold() for f in fields)
+
+
+def report_event(e: Event, who: str):
+    """接收一条 Agent 上报事件：幂等、状态机、迟到事件、任务快照与审计。"""
+    if who == 'admin':
+        raise HTTPException(403, 'Agent required')
+    if e.status not in ALLOWED_STATUS[e.event_type] or (e.event_type == 'finished' and not e.outcome) or (e.event_type == 'blocked' and not (e.blocker and e.next_action)):
+        raise HTTPException(422, 'Invalid event fields')
+    d = e.model_dump(mode='json')
+    d['occurred_at'] = e.occurred_at.astimezone(timezone.utc).isoformat()
+    payload = json.dumps(d, sort_keys=True, ensure_ascii=False)
+    tid = str(e.task_id)
+    eid = str(e.event_id)
+    occ = d['occurred_at']
+    c = connect()
+    try:
+        c.execute('BEGIN IMMEDIATE')
+        old = c.execute('SELECT * FROM events WHERE id=?', (eid,)).fetchone()
+        if old:
+            if old['agent'] != who or old['payload'] != payload:
+                c.execute('ROLLBACK')
+                raise HTTPException(409, 'Event conflict')
+            c.execute('ROLLBACK')
+            return {'accepted': True, 'task_id': tid, 'event_id': eid, 'duplicate': True, 'received_at': old['received_at']}
+        t = c.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()
+        if t and t['agent'] != who:
+            c.execute('ROLLBACK')
+            raise HTTPException(403, 'Not task owner')
+        now = datetime.now(timezone.utc).isoformat()
+        if not t:
+            if e.event_type != 'started':
+                record_audit(c, tid, who, eid, e.event_type, 'start_task_first', 'event rejected: task does not exist', payload, now)
+                c.execute('COMMIT')
+                raise HTTPException(409, 'Start task first')
+            c.execute('INSERT INTO tasks(id,agent,status,occurred_at,payload,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?)',
+                      (tid, who, e.status, occ, payload, occ, now, None))
+            c.execute('INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late) VALUES(?,?,?,?,?,?,?,?)',
+                      (eid, tid, who, payload, now, occ, 1, 0))
+            c.execute('COMMIT')
+            return {'accepted': True, 'task_id': tid, 'event_id': eid, 'duplicate': False, 'received_at': now}
+
+        is_late = occ < t['occurred_at']
+        if is_late:
+            # Late event: preserve raw history, never touch the newer snapshot.
+            if e.event_type == 'started':
+                record_audit(c, tid, who, eid, e.event_type, 'invalid_transition', f'started on existing task (status={t["status"]})', payload, now)
+                c.execute('COMMIT')
+                raise HTTPException(409, 'Invalid transition')
+            c.execute('INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late) VALUES(?,?,?,?,?,?,?,?)',
+                      (eid, tid, who, payload, now, occ, 0, 1))
+            record_audit(c, tid, who, eid, e.event_type, 'late_event', f'late event not applied; snapshot status={t["status"]} at {t["occurred_at"]}', payload, now)
+            c.execute('COMMIT')
+            return {'accepted': True, 'task_id': tid, 'event_id': eid, 'duplicate': False, 'received_at': now, 'applied': False, 'late': True}
+
+        if not transition_allowed(t['status'], e.event_type, e.status):
+            record_audit(c, tid, who, eid, e.event_type, 'invalid_transition', f'{t["status"]} -> {e.event_type}/{e.status} rejected', payload, now)
+            c.execute('COMMIT')
+            raise HTTPException(409, 'Invalid transition')
+        finished_at = occ if e.event_type == 'finished' else t['finished_at']
+        c.execute('UPDATE tasks SET status=?,occurred_at=?,payload=?,updated_at=?,finished_at=? WHERE id=?',
+                  (e.status, occ, payload, now, finished_at, tid))
+        c.execute('INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late) VALUES(?,?,?,?,?,?,?,?)',
+                  (eid, tid, who, payload, now, occ, 1, 0))
+        c.execute('COMMIT')
+        return {'accepted': True, 'task_id': tid, 'event_id': eid, 'duplicate': False, 'received_at': now}
+    except HTTPException:
+        raise
+    except Exception:
+        try:
+            c.execute('ROLLBACK')
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        c.close()
+
+
+def list_events(task_id=None, agent=None, project=None, event_type=None, q=None,
+                from_iso=None, to_iso=None, limit=None, offset=0):
+    with connect() as c:
+        rows = c.execute('SELECT * FROM events ORDER BY received_at DESC').fetchall()
+    out = []
+    for r in rows:
+        item = serialize_event_row(r)
+        if task_id and item.get('task_id') != task_id:
+            continue
+        if agent and item.get('agent') != agent:
+            continue
+        if project and item.get('project') != project:
+            continue
+        if event_type and item.get('event_type') != event_type:
+            continue
+        occ = str(item.get('occurred_at') or '')
+        if from_iso and (not occ or occ < from_iso):
+            continue
+        if to_iso and (not occ or occ > to_iso):
+            continue
+        if not _matches_query(item, q):
+            continue
+        out.append(item)
+    if offset:
+        out = out[offset:]
+    if limit is not None:
+        out = out[:limit]
+    return out
+
+
+def delete_events(event_ids, who):
+    """Delete multiple work-log events in one transaction and rebuild affected task snapshots."""
+    ids = list(dict.fromkeys(str(x) for x in event_ids))
+    placeholders = ','.join('?' * len(ids))
+    c = connect()
+    try:
+        c.execute('BEGIN IMMEDIATE')
+        rows = c.execute(f'SELECT * FROM events WHERE id IN ({placeholders})', ids).fetchall()
+        if not rows:
+            c.execute('ROLLBACK')
+            raise HTTPException(404, 'Events not found')
+        found = {r['id'] for r in rows}
+        not_found = [i for i in ids if i not in found]
+        task_ids = sorted({r['task_id'] for r in rows})
+        now = datetime.now(timezone.utc).isoformat()
+        for r in rows:
+            c.execute('DELETE FROM events WHERE id=?', (r['id'],))
+        removed_tasks = []
+        remaining_tasks = []
+        remaining_events = 0
+        for tid in task_ids:
+            exists, _applied, rem = recompute_task_snapshot(c, tid, now)
+            remaining_events += rem
+            (remaining_tasks if exists else removed_tasks).append(tid)
+        for r in rows:
+            try:
+                event_type = json.loads(r['payload']).get('event_type')
+            except (ValueError, TypeError):
+                event_type = None
+            record_audit(c, r['task_id'], who, r['id'], event_type, 'event_deleted',
+                         f'batch event deletion; remaining_events_total={remaining_events}', r['payload'], now)
+        c.execute('COMMIT')
+        return {'deleted': True, 'deleted_events': len(rows),
+                'deleted_event_ids': [r['id'] for r in rows],
+                'task_ids': task_ids, 'removed_tasks': removed_tasks,
+                'remaining_tasks': remaining_tasks, 'remaining_events': remaining_events,
+                'not_found': not_found}
+    except HTTPException:
+        raise
+    except Exception:
+        try:
+            c.execute('ROLLBACK')
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        c.close()
+
+
+def delete_event(event_id, who):
+    """Delete one work-log event and rebuild the task snapshot from remaining applied events."""
+    eid = str(event_id)
+    c = connect()
+    try:
+        c.execute('BEGIN IMMEDIATE')
+        row = c.execute('SELECT * FROM events WHERE id=?', (eid,)).fetchone()
+        if not row:
+            c.execute('ROLLBACK')
+            raise HTTPException(404, 'Event not found')
+        tid = row['task_id']
+        payload = row['payload']
+        try:
+            event_type = json.loads(payload).get('event_type')
+        except (ValueError, TypeError):
+            event_type = None
+        now = datetime.now(timezone.utc).isoformat()
+        c.execute('DELETE FROM events WHERE id=?', (eid,))
+        exists, applied_count, remaining = recompute_task_snapshot(c, tid, now)
+        record_audit(c, tid, who, eid, event_type, 'event_deleted',
+                     f'manual event deletion; task_exists={exists}; remaining_events={remaining}', payload, now)
+        c.execute('COMMIT')
+        return {'deleted': True, 'event_id': eid, 'task_id': tid,
+                'task_exists': exists, 'remaining_events': remaining, 'applied_events': applied_count}
+    except HTTPException:
+        raise
+    except Exception:
+        try:
+            c.execute('ROLLBACK')
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        c.close()

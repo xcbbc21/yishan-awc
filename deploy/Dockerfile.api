@@ -1,0 +1,11 @@
+# Yishan_AWC API 镜像（只含 Python 服务端，不含任何前端静态资源）
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY server ./server
+COPY scripts/backup_db.py ./scripts/backup_db.py
+COPY start.py ./start.py
+EXPOSE 8765
+CMD ["python", "start.py"]

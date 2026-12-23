@@ -1,0 +1,52 @@
+# 云端部署：API（纯接口）+ Caddy（HTTPS 证书或 HTTP+IP、静态网页托管、反代 /api）。
+# 用法：通过 scripts/deploy.py --mode cloud 部署，或手动填写 deploy/.env 后执行：
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# 访问模式由 YISHAN_AWC_SITE 决定：HTTPS 填域名；HTTP + IP 填 http://服务器IP（仅 80 端口）。
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    environment:
+      YISHAN_AWC_HOST: 0.0.0.0
+      YISHAN_AWC_PORT: "8765"
+      YISHAN_AWC_DB: /data/data.sqlite3
+      YISHAN_AWC_REQUIRE_AUTH: "1"
+      YISHAN_AWC_PUBLIC_URL: ${YISHAN_AWC_PUBLIC_URL:-}
+      YISHAN_AWC_ADMIN_PASSWORD: ${YISHAN_AWC_ADMIN_PASSWORD:?请在 deploy/.env 设置 YISHAN_AWC_ADMIN_PASSWORD}
+      YISHAN_AWC_SESSION_DAYS: ${YISHAN_AWC_SESSION_DAYS:-30}
+      YISHAN_AWC_SUPERADMIN_USERNAME: ${YISHAN_AWC_SUPERADMIN_USERNAME:-superadmin}
+      YISHAN_AWC_SUPERADMIN_PASSWORD: ${YISHAN_AWC_SUPERADMIN_PASSWORD:-}
+      YISHAN_AWC_LOGIN_MAX_ATTEMPTS: ${YISHAN_AWC_LOGIN_MAX_ATTEMPTS:-5}
+      YISHAN_AWC_LOGIN_WINDOW_SECONDS: ${YISHAN_AWC_LOGIN_WINDOW_SECONDS:-300}
+      YISHAN_AWC_ENROLL_MAX_ATTEMPTS: ${YISHAN_AWC_ENROLL_MAX_ATTEMPTS:-10}
+      YISHAN_AWC_ENROLL_WINDOW_SECONDS: ${YISHAN_AWC_ENROLL_WINDOW_SECONDS:-600}
+    volumes:
+      - yishan_awc-data:/data
+      # 6 个 Agent 的静态上报密钥文件；只在服务器上保存，不进 Git
+      - ../keys.json:/app/keys.json:ro
+    expose:
+      - "8765"
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      # HTTPS 填域名；HTTP + IP 填 http://服务器IP（Docker 方式 HTTP 固定使用 80 端口）
+      YISHAN_AWC_SITE: ${YISHAN_AWC_SITE:-localhost}
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  yishan_awc-data:
+  caddy-data:
+  caddy-config:

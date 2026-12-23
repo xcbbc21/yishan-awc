@@ -1,0 +1,165 @@
+// Yishan_AWC · Web 客户端 API 封装
+// 请求体类型由 contracts/openapi.json 生成（src/api/schema.d.ts），服务端与客户端只通过这套 HTTP 契约交互。
+import type { components } from './schema';
+import type { TaskItem, WorkEvent } from '../types';
+
+export type EventInput = components['schemas']['Event'];
+export type BatchDeleteInput = components['schemas']['BatchDeleteEvents'];
+
+export interface HealthInfo {
+  ok: boolean;
+  service: string;
+  version: string;
+  schema_version: number;
+  auth_required: boolean;
+}
+
+export interface DeleteEventResult {
+  deleted: boolean;
+  event_id: string;
+  task_id: string;
+  task_exists: boolean;
+  remaining_events: number;
+  applied_events: number;
+}
+
+export interface DeleteTaskResult {
+  deleted: boolean;
+  task_id: string;
+  deleted_events: number;
+}
+
+export interface BatchDeleteResult {
+  deleted: boolean;
+  deleted_events: number;
+  deleted_event_ids: string[];
+  task_ids: string[];
+  removed_tasks: string[];
+  remaining_tasks: string[];
+  remaining_events: number;
+  not_found: string[];
+}
+
+export interface LoginResult {
+  token: string;
+  expires_at: string;
+  role: string;
+  name: string;
+}
+
+export class ApiError extends Error {
+  status: number;
+  auth: boolean;
+  constructor(message: string, status = 0, auth = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.auth = auth;
+  }
+}
+
+const rawBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '';
+let apiBase = rawBase.replace(/\/+$/, '');
+
+export function setApiBase(base: string): void {
+  apiBase = (base || '').replace(/\/+$/, '');
+}
+export function getApiBase(): string {
+  return apiBase;
+}
+function apiUrl(path: string): string {
+  return apiBase ? apiBase + path : path;
+}
+
+interface RequestOptions {
+  method?: string;
+  token?: string;
+  body?: unknown;
+  prefix?: string;
+}
+
+async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts.token) headers.Authorization = 'Bearer ' + opts.token;
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path), {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      cache: 'no-store',
+    });
+  } catch (err) {
+    throw new ApiError(err instanceof Error ? err.message : '网络错误', 0, false);
+  }
+  if (res.status === 401) throw new ApiError('管理员密钥无效（401）', 401, true);
+  if (res.status === 403) throw new ApiError('需要管理员权限（403）', 403, true);
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const data = await res.json();
+      if (data && data.detail) detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+    } catch {
+      // ignore non-JSON error body
+    }
+    if (opts.method === 'DELETE' && res.status === 404) detail = '记录不存在或已被删除';
+    const msg = opts.prefix
+      ? (detail ? `${opts.prefix}${detail}` : `${opts.prefix}HTTP ${res.status}`)
+      : `请求失败 HTTP ${res.status}`;
+    throw new ApiError(msg, res.status, false);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health(): Promise<HealthInfo> {
+    return request<HealthInfo>('/health');
+  },
+  async login(username: string, password: string): Promise<LoginResult> {
+    let res: Response;
+    try {
+      res = await fetch(apiUrl('/api/v1/auth/login'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+        cache: 'no-store',
+      });
+    } catch (err) {
+      throw new ApiError(err instanceof Error ? err.message : '网络错误', 0, false);
+    }
+    if (res.status === 401) throw new ApiError('密码错误（401）', 401, true);
+    if (res.status === 429) {
+      const retry = Number(res.headers.get('Retry-After') || '0');
+      const wait = retry > 0 ? `${Math.ceil(retry / 60)} 分钟左右` : '稍后';
+      throw new ApiError(`登录尝试过于频繁，请${wait}后再试（429）`, 429, false);
+    }
+    if (!res.ok) throw new ApiError(`登录失败 HTTP ${res.status}`, res.status, false);
+    return res.json() as Promise<LoginResult>;
+  },
+  logout(token: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST', token });
+  },
+  listEvents(token: string): Promise<WorkEvent[]> {
+    return request<WorkEvent[]>('/api/v1/events', { token });
+  },
+  listTasks(token: string): Promise<TaskItem[]> {
+    return request<TaskItem[]>('/api/v1/tasks', { token });
+  },
+  deleteEvent(token: string, eventId: string): Promise<DeleteEventResult> {
+    return request<DeleteEventResult>('/api/v1/events/' + encodeURIComponent(eventId), {
+      method: 'DELETE', token, prefix: '删除失败：',
+    });
+  },
+  deleteTask(token: string, taskId: string): Promise<DeleteTaskResult> {
+    return request<DeleteTaskResult>('/api/v1/tasks/' + encodeURIComponent(taskId), {
+      method: 'DELETE', token, prefix: '删除失败：',
+    });
+  },
+  batchDeleteEvents(token: string, eventIds: string[]): Promise<BatchDeleteResult> {
+    const body: BatchDeleteInput = { event_ids: eventIds };
+    return request<BatchDeleteResult>('/api/v1/events/batch-delete', {
+      method: 'POST', token, body, prefix: '批量删除失败：',
+    });
+  },
+};

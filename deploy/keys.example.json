@@ -1,0 +1,9 @@
+{
+  "admin": "用于 CLI/应急的静态管理员密钥（可选）",
+  "Codex": "codex-agent-key",
+  "ChatGPT": "chatgpt-agent-key",
+  "Gemini": "gemini-agent-key",
+  "Antigravity": "antigravity-agent-key",
+  "WorkBuddy": "workbuddy-agent-key",
+  "豆包": "doubao-agent-key"
+}

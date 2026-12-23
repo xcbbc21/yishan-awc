@@ -1,0 +1,32 @@
+# 密钥与本地配置
+keys.json
+.env
+.env.*
+!deploy/.env.example
+*.key
+
+# 数据库及备份
+data.sqlite3*
+*.sqlite3
+*.sqlite3-*
+backups/
+*.bak
+
+# 日志与运行时产物
+logs/
+*.log
+outbox/
+.pytest_cache/
+.coverage
+
+# 系统文件
+.DS_Store
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+# 部署生成物
+agent-onboarding.md
+yishan_awc.env

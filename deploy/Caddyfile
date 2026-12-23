@@ -1,0 +1,27 @@
+# 站点地址由 YISHAN_AWC_SITE 控制：
+#   HTTPS 域名：calendar.example.com（Caddy 自动申请证书并 80->443 跳转）
+#   HTTP + IP：http://1.2.3.4（只监听 80，不申请证书）
+{$YISHAN_AWC_SITE:localhost} {
+    encode zstd gzip
+
+    handle /api/* {
+        reverse_proxy api:8765
+    }
+    handle /health {
+        reverse_proxy api:8765
+    }
+    handle /agent-onboarding.md {
+        reverse_proxy api:8765
+    }
+    handle /docs* {
+        reverse_proxy api:8765
+    }
+    handle /openapi.json {
+        reverse_proxy api:8765
+    }
+    handle {
+        root * /srv/web
+        try_files {path} /index.html
+        file_server
+    }
+}
