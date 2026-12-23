@@ -480,10 +480,38 @@ button:disabled { cursor: not-allowed; }
 .agent-admin-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
 .btn.danger-text { color: #b91c1c; }
 .btn.danger-text:hover { background: #fef2f2; color: #991b1b; }
+.admin-section-nav {
+  display: flex; align-items: center; gap: 4px; padding: 0 22px; border-bottom: 1px solid var(--line); background: #fff;
+}
+.admin-section-nav button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 11px 14px; font-size: 14px; font-weight: 500;
+  color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s, border-color .15s;
+}
+.admin-section-nav button:hover { color: var(--text); }
+.admin-section-nav button.active { color: var(--primary); font-weight: 600; border-bottom-color: var(--primary); }
+.admin-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.success-banner {
+  background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 12px;
+  padding: 10px 12px; margin-bottom: 12px; font-size: 13px;
+}
+.admin-inline-form, .pw-edit-form {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px;
+}
+.pw-edit-form { margin-top: 10px; margin-bottom: 0; }
+.admin-form-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 10px; }
+.admin-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.admin-form-grid.pw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-form-grid input, .admin-form-grid select {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: #fff; font: inherit; font-size: 13px; color: var(--text); outline: none;
+}
+.admin-form-grid input:focus, .admin-form-grid select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+.admin-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 @media (max-width: 640px) {
-  .admin-modal-head, .admin-tabs, .admin-modal-body { padding-inline: 14px; }
+  .admin-modal-head, .admin-section-nav, .admin-tabs, .admin-modal-body { padding-inline: 14px; }
   .agent-admin-card { flex-direction: column; gap: 12px; }
   .agent-admin-actions { width: 100%; justify-content: flex-end; }
+  .admin-form-grid, .admin-form-grid.pw-grid { grid-template-columns: 1fr; }
 }
 
 .hidden { display: none !important; }

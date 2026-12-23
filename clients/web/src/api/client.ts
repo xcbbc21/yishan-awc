@@ -1,7 +1,7 @@
 // Yishan_AWC · Web 客户端 API 封装
 // 请求体类型由 contracts/openapi.json 生成（src/api/schema.d.ts），服务端与客户端只通过这套 HTTP 契约交互。
 import type { components } from './schema';
-import type { AgentRecord, AgentStatus, AuthMeResult, TaskItem, WorkEvent } from '../types';
+import type { AdminRole, AdminUserItem, AgentRecord, AgentStatus, AuthMeResult, TaskItem, WorkEvent } from '../types';
 
 export type EventInput = components['schemas']['Event'];
 export type BatchDeleteInput = components['schemas']['BatchDeleteEvents'];
@@ -187,6 +187,29 @@ export const api = {
   deleteAgent(token: string, agentId: string): Promise<{ ok: boolean; agent_id: string }> {
     return request<{ ok: boolean; agent_id: string }>(`/api/v1/admin/agents/${encodeURIComponent(agentId)}`, {
       method: 'DELETE', token, prefix: '删除 Agent 失败：',
+    });
+  },
+  listUsers(token: string): Promise<AdminUserItem[]> {
+    return request<AdminUserItem[]>('/api/v1/admin/users', { token, prefix: '加载管理员列表失败：' });
+  },
+  createUser(token: string, payload: { username: string; password: string; role: AdminRole }): Promise<AdminUserItem> {
+    return request<AdminUserItem>('/api/v1/admin/users', {
+      method: 'POST', token, body: payload, prefix: '创建账号失败：',
+    });
+  },
+  patchUser(token: string, username: string, payload: { password?: string; role?: AdminRole; is_active?: boolean }): Promise<AdminUserItem> {
+    return request<AdminUserItem>(`/api/v1/admin/users/${encodeURIComponent(username)}`, {
+      method: 'PATCH', token, body: payload, prefix: '更新账号失败：',
+    });
+  },
+  deleteUser(token: string, username: string): Promise<{ ok: boolean; username: string }> {
+    return request<{ ok: boolean; username: string }>(`/api/v1/admin/users/${encodeURIComponent(username)}`, {
+      method: 'DELETE', token, prefix: '删除账号失败：',
+    });
+  },
+  revokeAllSessions(token: string): Promise<{ ok: boolean; revoked: number }> {
+    return request<{ ok: boolean; revoked: number }>('/api/v1/admin/sessions/revoke-all', {
+      method: 'POST', token, prefix: '吊销会话失败：',
     });
   },
 };

@@ -127,3 +127,13 @@ export interface AuthMeResult {
   expires_at?: string | null;
   agent_id?: string | null;
 }
+
+export type AdminRole = 'super_admin' | 'admin';
+
+export interface AdminUserItem {
+  username: string;
+  role: AdminRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
