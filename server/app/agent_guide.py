@@ -51,6 +51,7 @@ def render_agent_guide(base_url: str) -> str:
         'approval': 'registration_approval' if auth_on else 'none',
         'static_token_supported': auth_on,
         'insecure_http': scheme == 'http',
+        'uninstall_command': 'python3 scripts/onboard.py --uninstall',
     }
 
     if auth_on:
@@ -171,6 +172,44 @@ python3 agent_cli.py show-config
 3. 成功上报一条 `started` 测试事件，并在看板或 `GET {base}/api/v1/tasks` 中看到该任务。
 """
 
+    if auth_on:
+        uninstall_section = """## 6. 卸载与断开接入
+
+1. **本机卸载**：删除接入配置与当前 profile 凭据，并在没有其他 profile 时清理离线 outbox：
+
+```bash
+python3 scripts/onboard.py --uninstall
+```
+
+先预览将删除的内容可加 `--dry-run`；非默认 profile 请加 `--profile <NAME>`；输出结构化结果可加 `--json`。
+
+2. **Agent 侧清理**：从 MCP 客户端配置中移除 `yishan_awc` 条目（如 `mcpServers.yishan_awc`），并删除为本服务创建的规则 / 技能文件（如 `~/.agents/skills/` 下的相关目录）。
+
+3. **云端白名单**：本机卸载不会删除服务端记录，请管理员执行以下任一命令（或登录管理端操作）：
+
+```bash
+python3 scripts/admin_cli.py --endpoint BASE_URL revoke <AGENT_ID>       # 吊销，保留记录
+python3 scripts/admin_cli.py --endpoint BASE_URL delete-agent <AGENT_ID>  # 彻底删除
+```
+
+   如使用静态 Token，请管理员从服务端 `keys.json` / `YISHAN_AWC_KEYS` 移除对应密钥并重启服务。
+""" .replace('BASE_URL', base)
+    else:
+        uninstall_section = """## 6. 卸载与断开接入
+
+1. **本机卸载**：删除接入配置与当前 profile 凭据，并在没有其他 profile 时清理离线 outbox：
+
+```bash
+python3 scripts/onboard.py --uninstall
+```
+
+先预览将删除的内容可加 `--dry-run`；输出结构化结果可加 `--json`。
+
+2. **Agent 侧清理**：从 MCP 客户端配置中移除 `yishan_awc` 条目（如 `mcpServers.yishan_awc`），并删除为本服务创建的规则 / 技能文件（如 `~/.agents/skills/` 下的相关目录）。
+
+3. **本地服务端**：本地部署免认证，没有 Agent 白名单记录需要清理；如需停止本地 API，运行 `python3 scripts/deploy.py --mode local --stop`。
+"""
+
     return f"""# Yishan_AWC Agent 接入说明（服务端自动生成）
 
 > 本文件由服务端根据当前实例配置生成，只包含公开的连接信息与接入步骤，**不包含任何密码、Token 或密钥**。
@@ -199,6 +238,7 @@ python3 agent_cli.py show-config
 ```
 
 {auth_section}
+{uninstall_section}
 """
 
 

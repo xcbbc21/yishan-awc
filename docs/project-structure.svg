@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1780" width="100%" role="img" aria-label="Yishan_AWC 项目全局结构图">
+  <defs><marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#475569"/></marker><marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#2563eb"/></marker><marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#7c3aed"/></marker><marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#0f766e"/></marker><marker id="arr-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#c2410c"/></marker></defs>
+  <rect x="0" y="0" width="1500" height="1780" rx="18" fill="#f8fafc"/>
+  <g font-family="-apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+<text x="48" y="58" font-size="29" font-weight="800" fill="#0f172a" text-anchor="start" opacity="1">Yishan_AWC · 项目全局结构图</text>
+<text x="48" y="86" font-size="13" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">服务端与客户端解耦 · OpenAPI 契约同步 · 统一部署脚本 · Agent 白名单准入</text>
+<rect x="941" y="38" width="145" height="30" rx="15" fill="#f5f3ff" stroke="none" stroke-width="1.2"/>
+<text x="1013.5" y="58" font-size="11.5" font-weight="700" fill="#7c3aed" text-anchor="middle" opacity="1">FastAPI + SQLite</text>
+<rect x="1094" y="38" width="168" height="30" rx="15" fill="#eff6ff" stroke="none" stroke-width="1.2"/>
+<text x="1178.0" y="58" font-size="11.5" font-weight="700" fill="#2563eb" text-anchor="middle" opacity="1">Vue 3 + TypeScript</text>
+<rect x="1270" y="38" width="190" height="30" rx="15" fill="#f0fdfa" stroke="none" stroke-width="1.2"/>
+<text x="1365.0" y="58" font-size="11.5" font-weight="700" fill="#0f766e" text-anchor="middle" opacity="1">Python 3.11+ / Node 20+</text>
+<rect x="40" y="112" width="1420" height="92" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+<text x="56" y="136" font-size="13" font-weight="800" fill="#0f172a" text-anchor="start" opacity="1">项目根目录  Yishan_AWC/</text>
+<text x="56" y="154" font-size="10.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">独立仓库 · 部署 / 接入 / 运维脚本与契约集中管理</text>
+<rect x="54" y="158" width="168" height="34" rx="7" fill="#f5f3ff" stroke="none" stroke-width="1.2"/>
+<text x="62" y="173" font-size="10.5" font-weight="700" fill="#7c3aed" text-anchor="start" opacity="1">server/</text>
+<text x="62" y="187" font-size="8.8" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">FastAPI + SQLite 服务端</text>
+<rect x="232" y="158" width="178" height="34" rx="7" fill="#eff6ff" stroke="none" stroke-width="1.2"/>
+<text x="240" y="173" font-size="10.5" font-weight="700" fill="#2563eb" text-anchor="start" opacity="1">clients/web/</text>
+<text x="240" y="187" font-size="8.8" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">Vue 3 + TS + Vite 客户端</text>
+<rect x="420" y="158" width="168" height="34" rx="7" fill="#f0fdfa" stroke="none" stroke-width="1.2"/>
+<text x="428" y="173" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">contracts/</text>
+<text x="428" y="187" font-size="8.8" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">OpenAPI 契约快照</text>
+<rect x="598" y="158" width="173" height="34" rx="7" fill="#f0fdfa" stroke="none" stroke-width="1.2"/>
+<text x="606" y="173" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">scripts/</text>
+<text x="606" y="187" font-size="8.8" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">部署 / 接入 / 运维脚本</text>
+<rect x="781" y="158" width="163" height="34" rx="7" fill="#fff7ed" stroke="none" stroke-width="1.2"/>
+<text x="789" y="173" font-size="10.5" font-weight="700" fill="#c2410c" text-anchor="start" opacity="1">deploy/</text>
+<text x="789" y="187" font-size="8.8" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">Docker · Caddy · 模板</text>
+<rect x="954" y="158" width="147" height="34" rx="7" fill="#f1f5f9" stroke="none" stroke-width="1.2"/>
+<text x="962" y="173" font-size="10.5" font-weight="700" fill="#475569" text-anchor="start" opacity="1">docs/</text>
+<text x="962" y="187" font-size="8.8" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">架构图 + 双操作手册</text>
+<rect x="1111" y="158" width="335" height="34" rx="7" fill="#eff6ff" stroke="none" stroke-width="1.2"/>
+<text x="1119" y="173" font-size="10.5" font-weight="700" fill="#2563eb" text-anchor="start" opacity="1">根目录入口（3 个）</text>
+<text x="1119" y="187" font-size="8.8" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">start.py · agent_cli.py · mcp_server.py</text>
+<rect x="40" y="222" width="468" height="42" rx="10" fill="#eff6ff" stroke="none" stroke-width="1.2"/>
+<text x="56" y="249" font-size="14" font-weight="800" fill="#2563eb" text-anchor="start" opacity="1">① 客户端层 · clients/web + 本机接入</text>
+<rect x="524" y="222" width="456" height="42" rx="10" fill="#f0fdfa" stroke="none" stroke-width="1.2"/>
+<text x="540" y="249" font-size="14" font-weight="800" fill="#0f766e" text-anchor="start" opacity="1">② 脚本 · 契约 · 部署层</text>
+<rect x="996" y="222" width="464" height="42" rx="10" fill="#f5f3ff" stroke="none" stroke-width="1.2"/>
+<text x="1012" y="249" font-size="14" font-weight="800" fill="#7c3aed" text-anchor="start" opacity="1">③ 服务端 · server/</text>
+<rect x="40" y="278" width="468" height="624" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="58" y="304" font-size="13" font-weight="800" fill="#1d4ed8" text-anchor="start" opacity="1">clients/web/  ·  Web 客户端</text>
+<text x="58" y="322" font-size="10" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">只通过 /api/v1 访问服务端；不托管服务端静态页面</text>
+<rect x="58" y="334" width="432" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="353" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">src/App.vue · main.ts · styles.css · types.ts</text><text x="70" y="370" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">页面骨架、路由/状态挂载、全局样式、公共类型</text>
+<rect x="58" y="388" width="432" height="65" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="407" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">src/components/  ·  14 个界面组件</text><text x="70" y="424" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">CalendarPanel · DayDetail · DetailPanel · TaskDetail</text><text x="70" y="438" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">TopBar · KeyGate · BatchBar · SearchDetail · SidebarPanel</text><text x="70" y="452" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">StatusBadge · EventBody · ActivityChart · AgentMark · Icon</text>
+<rect x="58" y="461" width="432" height="48" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="480" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">src/stores/calendar.ts</text><text x="70" y="497" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">Pinia 状态：日历视图、筛选、选中任务、批量选择、刷新与删除</text>
+<rect x="58" y="517" width="432" height="48" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="536" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">src/api/client.ts · schema.d.ts</text><text x="70" y="553" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">client.ts 请求封装；schema.d.ts 由 OpenAPI 契约生成的前端类型</text>
+<rect x="58" y="573" width="432" height="48" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="592" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">src/core/calendar.ts · calendar.test.ts</text><text x="70" y="609" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">日期 / 月周日统计 / URL 安全校验等纯逻辑与 Vitest 单元测试</text>
+<rect x="58" y="629" width="432" height="61" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="648" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">e2e/  ·  Playwright 端到端测试</text><text x="70" y="665" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">auth · detail-crud · layout-stable · views-batch · workflow</text><text x="70" y="679" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">helpers.ts · serve.mjs（测试静态服务）</text>
+<rect x="58" y="698" width="432" height="48" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="717" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">工程配置与图标</text><text x="70" y="734" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">vite.config.ts · vitest.config.ts · playwright.config.ts · index.html</text><text x="70" y="748" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">tsconfig.json · public/yishan.svg（图标保持不变）</text>
+<rect x="58" y="754" width="432" height="48" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="773" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">构建产物  clients/web/dist/</text><text x="70" y="790" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">`npm run build` 输出；云端由 Caddy / Nginx 托管静态文件</text>
+<rect x="58" y="810" width="432" height="78" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="829" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">调用关系</text><text x="70" y="846" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">浏览器 / 手机浏览器 → 登录会话 / Bearer Token → /api/v1/*</text><text x="70" y="860" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">开发：Vite 5173 代理 /api → API 8765</text><text x="70" y="874" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">云端：Caddy / Nginx 反向代理到内部 API 端口</text>
+<rect x="40" y="914" width="468" height="326" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="58" y="940" font-size="13" font-weight="800" fill="#1d4ed8" text-anchor="start" opacity="1">本机接入层  ·  Agent 与本地状态</text>
+<rect x="58" y="956" width="432" height="52" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="975" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">agent_cli.py  ·  标准库上报 CLI</text><text x="70" y="992" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">started / progress / blocked / finished · verify / show-config / replay</text>
+<rect x="58" y="1016" width="432" height="52" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="1035" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">mcp_server.py  ·  本机 MCP stdio 适配层</text><text x="70" y="1052" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">4 个工具调用 agent_cli.py，不是部署在服务端的组件</text>
+<rect x="58" y="1076" width="432" height="72" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="1095" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">~/.yishan_awc/  ·  当前用户本机目录</text><text x="70" y="1112" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">config.json：服务端地址 / mode / scheme / host / port / agent / profile</text><text x="70" y="1126" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">credentials.json（600）：Agent profile 密钥</text><text x="70" y="1140" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">outbox/：待补报与 rejected/ · admin_session.json（600）</text>
+<rect x="58" y="1156" width="432" height="68" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="70" y="1175" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="start" opacity="1">其他客户端与兼容配置</text><text x="70" y="1192" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">Web 客户端：浏览器直接访问，或经 Caddy / Nginx 托管构建产物</text><text x="70" y="1206" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">静态 Token 兼容：keys.json（项目根或 YISHAN_AWC_KEYS_FILE）</text>
+<rect x="524" y="278" width="456" height="108" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="542" y="304" font-size="13" font-weight="800" fill="#0f766e" text-anchor="start" opacity="1">contracts/openapi.json</text>
+<text x="542" y="323" font-size="10" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">服务端与 Web 客户端共同遵守的接口契约快照</text>
+<text x="542" y="341" font-size="9.8" font-weight="400" fill="#475569" text-anchor="start" opacity="1">生成：python3 scripts/export_openapi.py → contracts/openapi.json</text>
+<text x="542" y="358" font-size="9.8" font-weight="400" fill="#475569" text-anchor="start" opacity="1">消费：cd clients/web &amp;&amp; npm run gen:api → src/api/schema.d.ts</text>
+<text x="542" y="375" font-size="9.8" font-weight="400" fill="#475569" text-anchor="start" opacity="1">校验：server/tests/test_contract.py 对照服务端实际 OpenAPI</text>
+<rect x="524" y="402" width="456" height="492" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="542" y="428" font-size="13" font-weight="800" fill="#0f766e" text-anchor="start" opacity="1">scripts/  ·  终端脚本入口</text>
+<text x="542" y="446" font-size="9.7" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">除 dev.sh 外均为 Python 标准库入口，直接面向终端 / Agent</text>
+<rect x="542" y="458" width="420" height="76" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="477" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">deploy.py  ·  统一部署脚本</text><text x="554" y="494" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">本地 / 云端 · 人工交互向导 / Agent 非交互 · 可直连或 SSH 远程</text><text x="554" y="508" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">--mode local|cloud · --runtime auto|docker|native · --ssh user@host</text><text x="554" y="522" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">--yes --json · --config-stdin · --dry-run · --stop（本地）</text>
+<rect x="542" y="542" width="420" height="58" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="561" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">onboard.py  ·  Agent 接入与卸载</text><text x="554" y="578" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">local / cloud enroll / cloud token · --wait 审批 · --verify 校验</text><text x="554" y="592" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">--show 脱敏 · --print-rules 规则 · --uninstall 卸载（--dry-run 预览）</text>
+<rect x="542" y="608" width="420" height="58" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="627" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">admin_cli.py  ·  管理员命令行</text><text x="554" y="644" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">login / whoami / pending / agents / approve / reject / revoke</text><text x="554" y="658" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">delete-agent / users ... / revoke-sessions / system</text>
+<rect x="542" y="674" width="420" height="52" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="693" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">dev.sh  ·  本地开发联调</text><text x="554" y="710" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">同时启动 start.py（API 8765）与 Vite（5173，代理 /api）</text>
+<rect x="542" y="734" width="204" height="52" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="753" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">backup_db.py</text><text x="554" y="770" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">SQLite 在线备份</text><text x="554" y="784" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">保留份数清理旧备份</text>
+<rect x="758" y="734" width="204" height="52" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="770" y="753" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">export_openapi.py</text><text x="770" y="770" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">导出服务端 OpenAPI</text><text x="770" y="784" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">生成契约快照 JSON</text>
+<rect x="542" y="798" width="420" height="78" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+<text x="554" y="818" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">脚本调用关系</text>
+<text x="554" y="836" font-size="9.7" font-weight="400" fill="#475569" text-anchor="start" opacity="1">deploy.py → start.py / Docker / systemd / Nginx / Caddy</text>
+<text x="554" y="853" font-size="9.7" font-weight="400" fill="#475569" text-anchor="start" opacity="1">onboard.py → ~/.yishan_awc/config.json + credentials.json</text>
+<text x="554" y="870" font-size="9.7" font-weight="400" fill="#475569" text-anchor="start" opacity="1">admin_cli.py → ~/.yishan_awc/admin_session.json</text>
+<rect x="524" y="910" width="456" height="188" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="542" y="936" font-size="13" font-weight="800" fill="#c2410c" text-anchor="start" opacity="1">deploy/  ·  部署模板与编排</text>
+<rect x="542" y="950" width="420" height="44" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="969" font-size="10.5" font-weight="700" fill="#9a3412" text-anchor="start" opacity="1">Dockerfile.api · Dockerfile.web</text><text x="554" y="986" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">构建 API 与 Web 镜像，容器内启动 start.py / 静态站点</text>
+<rect x="542" y="1000" width="420" height="44" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="1019" font-size="10.5" font-weight="700" fill="#9a3412" text-anchor="start" opacity="1">docker-compose.yml</text><text x="554" y="1036" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">api + web + caddy 编排；挂载数据与日志卷</text>
+<rect x="542" y="1050" width="420" height="38" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="1069" font-size="10.5" font-weight="700" fill="#9a3412" text-anchor="start" opacity="1">Caddyfile</text><text x="554" y="1086" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">HTTPS 自动证书 / HTTP + IP 反代与静态托管</text>
+<rect x="542" y="1094" width="420" height="40" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="1113" font-size="10.5" font-weight="700" fill="#9a3412" text-anchor="start" opacity="1">.env.example · keys.example.json</text><text x="554" y="1130" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">云端环境变量模板与静态 Token 兼容模板</text>
+<rect x="524" y="1114" width="456" height="126" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="542" y="1140" font-size="13" font-weight="800" fill="#0f172a" text-anchor="start" opacity="1">根目录运行入口与依赖</text>
+<rect x="542" y="1152" width="420" height="42" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="1171" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">start.py</text><text x="554" y="1188" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">uvicorn server.app.main:app；初始化 keys.json / 端口 / DB / 认证开关</text>
+<rect x="542" y="1200" width="420" height="30" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="554" y="1219" font-size="10.5" font-weight="700" fill="#475569" text-anchor="start" opacity="1">requirements.txt · requirements-dev.txt · .gitignore</text>
+<rect x="996" y="278" width="464" height="944" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="1014" y="304" font-size="13" font-weight="800" fill="#7c3aed" text-anchor="start" opacity="1">server/  ·  FastAPI 服务端</text>
+<text x="1014" y="322" font-size="10" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">纯 API 服务；SQLite 单文件存储；接口前缀 /api/v1</text>
+<rect x="1014" y="334" width="428" height="42" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1026" y="353" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">app/main.py</text><text x="1026" y="370" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">FastAPI 实例 · 启动批量迁移与管理员初始化（ensure_bootstrap_users）</text>
+<rect x="1014" y="386" width="210" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1026" y="405" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">config.py</text><text x="1026" y="422" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">环境变量 / 路径 / 版本 / 认证开关</text>
+<rect x="1232" y="386" width="210" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1244" y="405" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">db.py</text><text x="1244" y="422" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">SQLite 连接、事务与上下文管理</text>
+<rect x="1014" y="438" width="210" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1026" y="457" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">migrations.py</text><text x="1026" y="474" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">幂等建表与索引迁移</text>
+<rect x="1232" y="438" width="210" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1244" y="457" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">schemas.py</text><text x="1244" y="474" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">Pydantic 请求 / 响应模型</text>
+<rect x="1014" y="490" width="210" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1026" y="509" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">security.py</text><text x="1026" y="526" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">Principal / 角色 / 密码哈希 / Token 校验</text>
+<rect x="1232" y="490" width="210" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1244" y="509" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">agent_guide.py</text><text x="1244" y="526" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">动态生成 /agent-onboarding.md 接入说明</text>
+<rect x="1014" y="552" width="428" height="218" rx="8" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.2"/>
+<text x="1028" y="574" font-size="10.8" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">app/api/v1/  ·  路由模块</text>
+<text x="1028" y="598.0" font-size="9.4" font-weight="400" fill="#475569" text-anchor="start" opacity="1">system.py  GET /health · GET /agent-onboarding.md（隐藏于 OpenAPI）</text>
+<text x="1028" y="621.5" font-size="9.4" font-weight="400" fill="#475569" text-anchor="start" opacity="1">auth.py    POST /auth/login|logout · GET /auth/me</text>
+<text x="1028" y="645.0" font-size="9.4" font-weight="400" fill="#475569" text-anchor="start" opacity="1">events.py  POST /events · GET /events · batch-delete · delete</text>
+<text x="1028" y="668.5" font-size="9.4" font-weight="400" fill="#475569" text-anchor="start" opacity="1">tasks.py   GET /tasks · GET|DELETE /tasks/{task_id}</text>
+<text x="1028" y="692.0" font-size="9.4" font-weight="400" fill="#475569" text-anchor="start" opacity="1">agents.py  enroll / enroll/{id} / me · admin agents approve/reject/revoke/delete</text>
+<text x="1028" y="715.5" font-size="9.4" font-weight="400" fill="#475569" text-anchor="start" opacity="1">admin.py   users CRUD · revoke-all sessions · system</text>
+<text x="1028" y="739.0" font-size="9.4" font-weight="400" fill="#475569" text-anchor="start" opacity="1">audit.py   GET /audit</text>
+<rect x="1014" y="780" width="428" height="108" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+<text x="1028" y="802" font-size="10.8" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">app/services/  ·  业务逻辑</text>
+<text x="1028" y="822" font-size="9.5" font-weight="400" fill="#475569" text-anchor="start" opacity="1">events.py  事件状态机、任务快照更新、重复/迟到处理、审计联动</text>
+<text x="1028" y="841" font-size="9.5" font-weight="400" fill="#475569" text-anchor="start" opacity="1">tasks.py   任务查询与删除（含关联事件、审计）</text>
+<text x="1028" y="860" font-size="9.5" font-weight="400" fill="#475569" text-anchor="start" opacity="1">audit.py   审计日志写入与查询</text>
+<rect x="1014" y="898" width="428" height="98" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+<text x="1028" y="920" font-size="10.8" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">SQLite 数据表（migrations.py 管理）</text>
+<text x="1028" y="940" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start" opacity="1">tasks · events · audit_log · users · sessions · agents</text>
+<text x="1028" y="960" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">事件：started → progress/blocked → finished；非法状态流转返回 409</text>
+<text x="1028" y="979" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">审计：登录、审批、删除、上报等关键操作留痕</text>
+<rect x="1014" y="1006" width="428" height="46" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="1026" y="1025" font-size="10.5" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">server/tests/test_contract.py</text><text x="1026" y="1042" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" opacity="1">pytest 契约与接口测试：health、鉴权、事件、删除、白名单等</text>
+<rect x="1014" y="1062" width="428" height="132" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+<text x="1028" y="1084" font-size="10.8" font-weight="700" fill="#5b21b6" text-anchor="start" opacity="1">服务端调用链</text>
+<text x="1028" y="1105" font-size="9.8" font-weight="400" fill="#475569" text-anchor="start" opacity="1">start.py → uvicorn → server.app.main:app</text>
+<text x="1028" y="1125" font-size="9.8" font-weight="400" fill="#475569" text-anchor="start" opacity="1">→ security.identity（session / agent / static / local）</text>
+<text x="1028" y="1145" font-size="9.8" font-weight="400" fill="#475569" text-anchor="start" opacity="1">→ api/v1/* → schemas 校验 → services/* → db.py → SQLite</text>
+<text x="1028" y="1166" font-size="9.8" font-weight="400" fill="#475569" text-anchor="start" opacity="1">→ 响应 JSON（Web / Admin / CLI / MCP 都走同一套 API）</text>
+<text x="1028" y="1187" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">动态接入文档：system.py → agent_guide.py → /agent-onboarding.md</text>
+<rect x="40" y="1250" width="1420" height="44" rx="10" fill="#e2e8f0" stroke="none" stroke-width="1.2"/>
+<text x="58" y="1278" font-size="14" font-weight="800" fill="#0f172a" text-anchor="start" opacity="1">④ 关键运行时产物、配置位置与生成关系</text>
+<rect x="40" y="1306" width="452" height="300" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="58" y="1334" font-size="12.5" font-weight="800" fill="#5b21b6" text-anchor="start" opacity="1">服务端主机 · 数据与运行配置</text>
+<text x="58" y="1358" font-size="10.4" font-weight="700" fill="#334155" text-anchor="start" opacity="1">本地部署（项目根目录）</text>
+<text x="68" y="1375" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• data.sqlite3 · keys.json · logs/api.log</text>
+<text x="68" y="1390" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• agent-onboarding.md · .venv/</text>
+<text x="58" y="1410" font-size="10.4" font-weight="700" fill="#334155" text-anchor="start" opacity="1">云端 Docker（/opt/yishan_awc 或 --install-dir）</text>
+<text x="68" y="1427" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• deploy/.env（600）· keys.json · agent-onboarding.md</text>
+<text x="68" y="1442" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 数据卷 data/ 与 logs/ · Caddy 证书/配置</text>
+<text x="58" y="1462" font-size="10.4" font-weight="700" fill="#334155" text-anchor="start" opacity="1">云端 native（/opt/yishan_awc）</text>
+<text x="68" y="1479" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• yishan_awc.env（600）· data/data.sqlite3 · keys.json</text>
+<text x="68" y="1494" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• systemd: yishan_awc.service · Nginx 站点配置</text>
+<text x="58" y="1514" font-size="10.4" font-weight="700" fill="#334155" text-anchor="start" opacity="1">备份</text>
+<text x="68" y="1531" font-size="9.5" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• python3 scripts/backup_db.py → backups/（按 --keep 清理）</text>
+<rect x="508" y="1306" width="430" height="300" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="526" y="1334" font-size="12.5" font-weight="800" fill="#1d4ed8" text-anchor="start" opacity="1">客户端本机 · ~/.yishan_awc/</text>
+<text x="526" y="1360" font-size="10.2" font-weight="700" fill="#334155" text-anchor="start" opacity="1">config.json</text>
+<text x="536" y="1375" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 服务端地址 / mode / scheme / host</text>
+<text x="541" y="1389" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">/ port / agent / profile</text>
+<text x="526" y="1408" font-size="10.2" font-weight="700" fill="#334155" text-anchor="start" opacity="1">credentials.json（600）</text>
+<text x="536" y="1423" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• Agent profile 密钥（服务端只存哈希）</text>
+<text x="526" y="1442" font-size="10.2" font-weight="700" fill="#334155" text-anchor="start" opacity="1">outbox/</text>
+<text x="536" y="1457" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 发送前落盘、待补报、rejected/ 拒绝队列（不含密钥）</text>
+<text x="526" y="1476" font-size="10.2" font-weight="700" fill="#334155" text-anchor="start" opacity="1">admin_session.json（600）</text>
+<text x="536" y="1491" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• admin_cli.py 登录会话（按服务端地址保存）</text>
+<text x="526" y="1510" font-size="10.2" font-weight="700" fill="#334155" text-anchor="start" opacity="1">静态 Token 兼容</text>
+<text x="536" y="1525" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• keys.json（项目根 / YISHAN_AWC_KEYS_</text>
+<text x="541" y="1539" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">FILE）</text>
+<text x="526" y="1558" font-size="10.2" font-weight="700" fill="#334155" text-anchor="start" opacity="1">环境变量覆盖</text>
+<text x="536" y="1573" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• YISHAN_AWC_CONFIG / ENDPOINT</text>
+<text x="541" y="1587" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">/ AGENT / PROFILE / KEYS_FILE / OUTBOX_DIR</text>
+<rect x="956" y="1306" width="504" height="300" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="974" y="1334" font-size="12.5" font-weight="800" fill="#0f766e" text-anchor="start" opacity="1">生成与校验关系（谁写谁读）</text>
+<text x="974" y="1360" font-size="10.3" font-weight="700" fill="#334155" text-anchor="start" opacity="1">deploy.py → 服务运行</text>
+<text x="984" y="1375" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 生成 deploy/.env 或 yishan_awc.env，</text>
+<text x="984" y="1389" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 调用 start.py / docker compose / systemd + Nginx/Caddy</text>
+<text x="974" y="1407" font-size="10.3" font-weight="700" fill="#334155" text-anchor="start" opacity="1">服务端 → agent-onboarding.md</text>
+<text x="984" y="1422" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• api/v1/system.py + agent_guide.py 动态输出真实地址、</text>
+<text x="984" y="1436" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 端口、协议、认证与注册审批命令模板</text>
+<text x="974" y="1454" font-size="10.3" font-weight="700" fill="#334155" text-anchor="start" opacity="1">export_openapi.py → 契约</text>
+<text x="984" y="1469" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• contracts/openapi.json → npm run gen:api →</text>
+<text x="984" y="1483" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• clients/web/src/api/schema.d.ts</text>
+<text x="974" y="1501" font-size="10.3" font-weight="700" fill="#334155" text-anchor="start" opacity="1">test_contract.py → 契约校验</text>
+<text x="984" y="1516" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• pytest 比对服务端 OpenAPI 与契约快照，防止接口漂移</text>
+<text x="974" y="1534" font-size="10.3" font-weight="700" fill="#334155" text-anchor="start" opacity="1">onboard.py → 客户端配置</text>
+<text x="984" y="1549" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 写入 ~/.yishan_awc/config.json 与 credentials.json</text>
+<text x="974" y="1567" font-size="10.3" font-weight="700" fill="#334155" text-anchor="start" opacity="1">admin_cli.py → 管理会话</text>
+<text x="984" y="1582" font-size="9.3" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">• 写入 ~/.yishan_awc/admin_session.json</text>
+<rect x="40" y="1624" width="1420" height="120" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="58" y="1652" font-size="12.5" font-weight="800" fill="#0f172a" text-anchor="start" opacity="1">文档与入口索引</text>
+<text x="58" y="1670" font-size="10.4" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">README.md</text>
+<text x="58" y="1685" font-size="9.4" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">项目总览、部署/接入/上报/管理/接口索引</text>
+<text x="524" y="1670" font-size="10.4" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">docs/architecture.svg</text>
+<text x="524" y="1685" font-size="9.4" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">全局系统架构与认证边界</text>
+<text x="990" y="1670" font-size="10.4" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">docs/project-structure.svg</text>
+<text x="990" y="1685" font-size="9.4" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">本图：目录结构、模块职责、配置与产物</text>
+<text x="58" y="1706" font-size="10.4" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">docs/workflow.svg</text>
+<text x="58" y="1721" font-size="9.4" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">工作流程图：部署 → 接入 → 上报 → 查看 → 开发</text>
+<text x="524" y="1706" font-size="10.4" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">docs/服务端部署手册.md</text>
+<text x="524" y="1721" font-size="9.4" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">给人看：部署操作步骤与参数</text>
+<text x="990" y="1706" font-size="10.4" font-weight="700" fill="#0f766e" text-anchor="start" opacity="1">docs/客户端接入手册.md</text>
+<text x="990" y="1721" font-size="9.4" font-weight="400" fill="#64748b" text-anchor="start" opacity="1">给人看：客户端接入与管理员操作</text>
+  </g>
+</svg>

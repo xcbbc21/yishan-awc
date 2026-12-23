@@ -6,7 +6,7 @@ Yishan_AWC 是一套面向 AI Agent 的工作日历与任务上报系统，采�
 - `clients/web/`：Vue 3 + TypeScript + Vite Web 客户端，只通过 HTTP 接口读写数据。
 - `contracts/openapi.json`：服务端与客户端共同遵守的 OpenAPI 接口契约。
 
-架构图见 `docs/architecture.svg`。
+架构图见 `docs/architecture.svg`；项目结构与工作流程图见 `docs/project-structure.svg`、`docs/workflow.svg`。
 
 ## 部署与接入
 
@@ -35,7 +35,7 @@ Yishan_AWC/
 ├── agent_cli.py             # Agent 命令行上报工具（标准库）
 ├── mcp_server.py            # MCP 服务入口（stdio）
 ├── start.py                 # 服务端 API 启动入口
-└── docs/                    # 架构图、服务端部署手册、客户端接入手册
+└── docs/                    # 架构图、结构图、工作流程图、服务端与客户端手册
 ```
 
 ## 快速开始
@@ -144,6 +144,7 @@ python3 scripts/onboard.py --show
 - 管理员可使用 `scripts/admin_cli.py` 执行 `pending / approve / reject / revoke / agents` 等操作。
 - 状态拒绝或吊销后上报返回 `403`。
 - 客户端配置文件位于 `~/.yishan_awc/config.json`，凭据位于 `~/.yishan_awc/credentials.json`（权限 `600`，服务端只存密钥哈希）；可使用 `YISHAN_AWC_CONFIG` 覆盖配置路径。
+- 断开/卸载本机接入：`python3 scripts/onboard.py --uninstall`（先用 `--dry-run` 预览）；云端白名单记录请管理员用 `admin_cli.py revoke <agent_id>` 或 `delete-agent <agent_id>` 清理；同时移除 Agent 客户端的 MCP 配置和规则文件。
 - 完整步骤见 `docs/客户端接入手册.md`。
 
 ## Agent 上报

@@ -15,6 +15,7 @@ import json
 import os
 import pathlib
 import secrets
+import shutil
 import socket
 import sys
 import time
@@ -150,6 +151,7 @@ def rules_snippet(cfg, cred_path, agent_name):
         f"  python3 {cli} --agent {agent_name} blocked --task-id '<task_id>' --title '标题' --summary '摘要' --blocker '原因' --next-action '下一步'",
         f"  python3 {cli} --agent {agent_name} finished --task-id '<task_id>' --title '标题' --summary '摘要' --status completed --outcome '成果'",
         f'- 自检：python3 {cli} verify',
+        f'- 卸载本机接入：python3 {str(ROOT / "scripts" / "onboard.py")} --uninstall（同时移除 MCP / 规则配置；云端白名单由管理员 revoke / delete-agent）',
         '- 规则要求：实质性任务开始/进展/阻塞/结束都要上报；只传非敏感信息；上报失败不影响主任务；用户明确要求不记录的内容不上报。',
     ]
     return '\n'.join(lines)
@@ -188,6 +190,7 @@ def parse_args(argv):
     p.add_argument('--verify', action='store_true', help='校验现有配置的连通性与凭据')
     p.add_argument('--show', action='store_true', help='脱敏展示当前配置')
     p.add_argument('--print-rules', action='store_true', help='打印接入说明片段')
+    p.add_argument('--uninstall', action='store_true', help='卸载本机接入：删除配置与当前 profile 凭据，并清理无其他 profile 时的 outbox')
     return p.parse_args(argv)
 
 
@@ -334,6 +337,106 @@ def cmd_print_rules(args):
     return EXIT_OK
 
 
+def cmd_uninstall(args):
+    """删除本机接入配置；不改服务端数据库，云端白名单需管理员另行吊销/删除。"""
+    cfg_path = config_path_for(args)
+    cred_path = cred_path_for(cfg_path)
+    cfg = read_json(cfg_path) or {}
+    cred_data = read_json(cred_path) or {}
+    profiles = dict(cred_data.get('profiles')) if isinstance(cred_data.get('profiles'), dict) else {}
+    has_profile = args.profile in profiles
+    profile_cred = profiles.get(args.profile) if isinstance(profiles.get(args.profile), dict) else {}
+
+    auth = cfg.get('auth') if isinstance(cfg.get('auth'), dict) else {}
+    mode = cfg.get('mode')
+    auth_type = auth.get('type')
+    agent_id = auth.get('agent_id') or profile_cred.get('agent_id')
+    base = None
+    try:
+        if cfg.get('host') and cfg.get('port'):
+            base = build_base(cfg.get('scheme', 'http'), cfg['host'], int(cfg['port']), cfg.get('base_path', ''))
+    except (TypeError, ValueError):
+        base = None
+
+    actions = []
+    if cfg_path.exists():
+        if args.dry_run:
+            actions.append(f'[dry-run] 将删除配置：{cfg_path}')
+        else:
+            cfg_path.unlink()
+            actions.append(f'已删除配置：{cfg_path}')
+
+    remaining_profiles = {k: v for k, v in profiles.items() if k != args.profile}
+    if has_profile or profiles:
+        if remaining_profiles:
+            if args.dry_run:
+                actions.append(f'[dry-run] 将从凭据文件移除 profile={args.profile}：{cred_path}')
+            else:
+                new_data = dict(cred_data)
+                new_data['version'] = new_data.get('version', 1)
+                new_data['profiles'] = remaining_profiles
+                write_json(cred_path, new_data)
+                actions.append(f'已从凭据文件移除 profile={args.profile}：{cred_path}')
+        elif cred_path.exists():
+            if args.dry_run:
+                actions.append(f'[dry-run] 将删除凭据文件：{cred_path}')
+            else:
+                cred_path.unlink()
+                actions.append(f'已删除凭据文件：{cred_path}')
+
+    home_cfg_dir = pathlib.Path('~/.yishan_awc').expanduser()
+    outbox_dir = pathlib.Path(cfg.get('outbox_dir') or '~/.yishan_awc/outbox').expanduser()
+    safe_outbox = ((cfg_path.parent == home_cfg_dir and outbox_dir == home_cfg_dir / 'outbox')
+                   or cfg_path.parent in outbox_dir.parents)
+    if not remaining_profiles and safe_outbox and outbox_dir.exists() and outbox_dir.is_dir():
+        if args.dry_run:
+            actions.append(f'[dry-run] 将删除离线队列目录：{outbox_dir}')
+        else:
+            shutil.rmtree(outbox_dir, ignore_errors=True)
+            actions.append(f'已删除离线队列目录：{outbox_dir}')
+
+    agent_cleanup = [
+        '从 MCP 客户端配置中移除 yishan_awc 条目（如 mcpServers.yishan_awc）',
+        '删除为本服务创建的 Agent 规则 / 技能文件（如 ~/.agents/skills/ 下的相关目录）',
+    ]
+    server_cleanup = []
+    if mode == 'cloud' and agent_id:
+        prefix = f'python3 scripts/admin_cli.py --endpoint {base}' if base else 'python3 scripts/admin_cli.py'
+        server_cleanup = [
+            f'{prefix} revoke {agent_id}（吊销，保留记录）',
+            f'{prefix} delete-agent {agent_id}（彻底删除）',
+        ]
+    elif mode == 'cloud' and auth_type == 'token':
+        server_cleanup = ['静态 Token：由管理员从服务端 keys.json / YISHAN_AWC_KEYS 移除对应密钥并重启服务']
+    elif mode == 'local':
+        server_cleanup = ['本地部署免认证，无服务端白名单记录需要清理']
+
+    if args.dry_run:
+        message = '卸载演练（未修改文件）：\n' + '\n'.join(actions or ['未发现本机配置文件'])
+    else:
+        message = '本机接入已卸载：' + ('；'.join(actions) if actions else '未发现配置文件或凭据')
+    if agent_cleanup:
+        message += '\n仍需手动处理：' + '；'.join(agent_cleanup)
+    if server_cleanup:
+        message += '\n服务端清理：' + '；'.join(server_cleanup)
+
+    result = {
+        'ok': True,
+        'dry_run': bool(args.dry_run),
+        'mode': mode,
+        'agent_id': agent_id,
+        'profile': args.profile,
+        'config_file': str(cfg_path),
+        'credentials_file': str(cred_path),
+        'removed': [] if args.dry_run else actions,
+        'would_remove': actions if args.dry_run else [],
+        'agent_cleanup': agent_cleanup,
+        'server_cleanup': server_cleanup,
+        'message': message,
+    }
+    return emit(args, result, EXIT_OK)
+
+
 def interactive_cloud(args):
     if not args.host:
         host = ask('服务地址（云端域名或 IP）：')
@@ -366,6 +469,8 @@ def main(argv=None):
         return cmd_show(args)
     if args.print_rules:
         return cmd_print_rules(args)
+    if args.uninstall:
+        return cmd_uninstall(args)
 
     interactive = sys.stdin.isatty() and not args.yes
     cfg_path = config_path_for(args)
