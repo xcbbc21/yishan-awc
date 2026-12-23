@@ -57,6 +57,7 @@ def render_agent_guide(base_url: str) -> str:
             'onboard': f'{base}/api/v1/client/onboard.py',
             'agent_cli': f'{base}/api/v1/client/agent_cli.py',
             'mcp_server': f'{base}/api/v1/client/mcp_server.py',
+            'skill_template': f'{base}/api/v1/client/SKILL.md',
         },
         'uninstall_command': 'python3 scripts/onboard.py --uninstall',
     }
@@ -119,23 +120,38 @@ python3 scripts/onboard.py --verify
 {token_cmd}
 ```
 
-## 4. 自动上报规则（接入后必做：请固化到持久化规则 / 记忆 / Skill）
+## 4. 自动上报规则与持久化落点（接入后必做）
 
-**接入通过后，Agent 必须将以下自动上报规则写入自身的持久化规则文件、长期记忆或 Skill（如 `AGENTS.md`、`CLAUDE.md`、`~/.agents/skills/` 或助手记忆）**，确保今后每次新对话都能自动上报，无需用户每次提醒：
+**接入通过后，Agent 必须将自动上报规范固化到自身持久化配置中**，确保今后每次新对话都能自动上报、无需用户提醒。服务端提供统一标准模板：`{base}/api/v1/client/SKILL.md`。
 
-- **什么时候报（自动触发）**：除纯寒暄和一句即可答完的简单问答外，凡是**实质性工作任务**（代码开发、调研分析、文档撰写、设计规划、故障排查、部署运维、形成长期结论等），都必须自动按完整生命周期上报：
-  1. **开始任务**（`started`）：任务启动时上报，保存返回的 `task_id`；
-  2. **重要进展**（`progress`）：取得阶段性成果或关键结论时上报，必须带同一个 `--task-id`；
-  3. **遇到阻塞**（`blocked`）：缺权限、技术受阻、资料缺失或等待用户决策时上报，必须带 `--task-id`、`--blocker`、`--next-action`；
-  4. **任务结束**（`finished`）：结束时上报，必须带 `--task-id`、`--status completed|failed|cancelled`、`--outcome`；
-  5. 有明确所属项目或产出物（文档链接、代码路径等）时，一并填写 `--project` 和 `--artifacts-json`；长期知识结论可用 `--kind knowledge`；
-  6. 当用户说「测试自动上报 / 记录任务 / 上报测试」时，必须实际执行上报命令，不能只口头回复已记录。
-- **什么不报（排除与脱敏红线）**：
-  - 纯寒暄、简单单轮问答不上报；
-  - 用户明确要求「不要记录 / 不上报」的内容不上报；
-  - **只传非敏感信息**：严禁将密码、Token、API 密钥、私钥、个人隐私或机密凭证写入标题、摘要或成果中。
-- **失败兜底（绝不阻塞主任务）**：
-  - 上报失败（断网、超时、服务端维护或凭据失效）**严禁中断或影响主任务执行**；`agent_cli.py` 会自动将失败条目暂存到本地 `outbox` 队列，待网络恢复后自动补传（也可运行 `agent_cli.py replay` 手动补传）。
+### 4.1 三类持久化文件的推荐分工（勿重复拷贝长文，严禁写入任何密钥/密码）
+
+| 文件/机制 | 定位 | 适用 Agent 与落点建议 |
+|---|---|---|
+| **标准 `SKILL.md`** | **完整操作手册**（按需加载） | 下载 `{base}/api/v1/client/SKILL.md`，将 `<AGENT_NAME>` 替换为自身名称，保存到：`~/.agents/skills/yishan-awc-report/SKILL.md`（Codex / Antigravity / WorkBuddy 等）、`~/.claude/skills/yishan-awc-report/SKILL.md`（Claude Code）或平台内置 Skill（Gemini） |
+| **`AGENTS.md` / `CLAUDE.md` / Rules** | **常驻短指针**（3～5 行强提醒） | 写入下方简短触发规则，防止新对话遗忘调用 Skill（不支持 Skill 的工具可直接贴入 `SKILL.md` 正文） |
+| **`MEMORY.md` / 长期记忆** | **接入状态事实**（2 行，绝不存密钥） | 记录已接入地址 `{base}`、自身名称与脚本目录 `~/yishan-awc`，避免重复跑 `onboard.py` |
+
+`AGENTS.md` / `CLAUDE.md` 常驻短规则参考：
+
+```markdown
+## Yishan_AWC 自动上报
+- 已接入 Yishan_AWC（身份：`<AGENT_NAME>`，脚本：`~/yishan-awc/agent_cli.py`）。
+- 除寒暄和简单问答外，所有实质性任务必须自动按 `yishan-awc-report` 规范上报 `started → progress/blocked → finished`（全程复用同一 `task_id`）。
+- 用户要求不记录的不上报；严禁传敏感信息/密钥；上报失败绝不阻塞主任务。
+```
+
+`MEMORY.md` / 长期记忆参考（严禁写入凭据或密码）：
+
+```markdown
+- Yishan_AWC 已接入 {base}（身份：`<AGENT_NAME>`，已审批），脚本在 `~/yishan-awc`，凭据在 `~/.yishan_awc/`，实质性任务按 `yishan-awc-report` 自动上报。
+```
+
+### 4.2 核心上报规则摘要
+
+- **什么时候报（自动触发）**：除纯寒暄和一句即可答完的简单问答外，凡是**实质性工作任务**（代码开发、调研分析、文档撰写、设计规划、故障排查、部署运维、形成长期结论等），都必须自动按完整生命周期上报（`started → progress / blocked → finished`，全程复用同一 `--task-id`）；用户说「测试自动上报 / 记录任务 / 上报测试」时必须实际执行命令。
+- **什么不报（排除与脱敏红线）**：纯寒暄、简单单轮问答及用户明确要求不记录的内容不上报；**只传非敏感信息**，严禁写入密码、Token、API 密钥、私钥或个人隐私。
+- **失败兜底（绝不阻塞主任务）**：上报失败（断网、超时、维护或凭据失效）**严禁中断主任务**；失败条目会自动暂存到本地 `~/.yishan_awc/outbox/` 并在网络恢复后补传（也可运行 `agent_cli.py replay`）。
 
 上报命令示例（`~/yishan-awc` 目录下执行，Windows 可用 `python` 代替 `python3`）：
 

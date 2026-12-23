@@ -11,9 +11,10 @@ router = APIRouter()
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[4]
 _CLIENT_FILES = {
-    'onboard.py': ('scripts', 'onboard.py'),
-    'agent_cli.py': ('agent_cli.py',),
-    'mcp_server.py': ('mcp_server.py',),
+    'onboard.py': (('scripts', 'onboard.py'), 'text/x-python; charset=utf-8'),
+    'agent_cli.py': (('agent_cli.py',), 'text/x-python; charset=utf-8'),
+    'mcp_server.py': (('mcp_server.py',), 'text/x-python; charset=utf-8'),
+    'SKILL.md': (('docs', 'SKILL.md'), 'text/markdown; charset=utf-8'),
 }
 
 
@@ -37,11 +38,12 @@ def agent_onboarding(request: Request):
 
 @router.get('/api/v1/client/{filename}', include_in_schema=False, response_class=PlainTextResponse)
 def download_client_script(filename: str):
-    """提供纯标准库客户端脚本下载（仅限白名单 3 个公开脚本，不含任何密钥或配置）。"""
-    rel = _CLIENT_FILES.get(filename)
-    if not rel:
-        raise HTTPException(404, 'Client script not found')
+    """提供纯标准库客户端脚本与标准 SKILL.md 模板下载（仅限白名单 4 个公开文件，不含任何密钥或配置）。"""
+    spec = _CLIENT_FILES.get(filename)
+    if not spec:
+        raise HTTPException(404, 'Client file not found')
+    rel, media_type = spec
     target = _PROJECT_ROOT.joinpath(*rel)
     if not target.is_file():
-        raise HTTPException(404, 'Client script unavailable')
-    return PlainTextResponse(target.read_text(encoding='utf-8'), media_type='text/x-python; charset=utf-8')
+        raise HTTPException(404, 'Client file unavailable')
+    return PlainTextResponse(target.read_text(encoding='utf-8'), media_type=media_type)
