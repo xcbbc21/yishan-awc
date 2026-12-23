@@ -191,6 +191,8 @@ def parse_args(argv):
     p.add_argument('--show', action='store_true', help='脱敏展示当前配置')
     p.add_argument('--print-rules', action='store_true', help='打印接入说明片段')
     p.add_argument('--uninstall', action='store_true', help='卸载本机接入：删除配置与当前 profile 凭据，并清理无其他 profile 时的 outbox')
+    p.add_argument('--purge-admin', action='store_true', help='配合 --uninstall：同时注销并删除本机 admin_session.json 管理员登录凭据')
+    p.add_argument('--revoke-remote', action='store_true', help='配合 --uninstall：若本机已有对应云端管理员会话，顺手吊销云端 Agent 白名单')
     return p.parse_args(argv)
 
 
@@ -337,10 +339,19 @@ def cmd_print_rules(args):
     return EXIT_OK
 
 
+def _count_pending_outbox(outbox_dir):
+    if not outbox_dir.exists() or not outbox_dir.is_dir():
+        return 0
+    return sum(1 for p in outbox_dir.glob('*.json') if p.is_file())
+
+
 def cmd_uninstall(args):
-    """删除本机接入配置；不改服务端数据库，云端白名单需管理员另行吊销/删除。"""
+    """安全卸载本机接入配置：保护多 profile、提醒未发送日志、支持清理管理员会话与远端吊销。"""
     cfg_path = config_path_for(args)
     cred_path = cred_path_for(cfg_path)
+    admin_session_path = pathlib.Path(
+        os.environ.get('YISHAN_AWC_ADMIN_SESSION') or str(cfg_path.with_name('admin_session.json'))
+    ).expanduser()
     cfg = read_json(cfg_path) or {}
     cred_data = read_json(cred_path) or {}
     profiles = dict(cred_data.get('profiles')) if isinstance(cred_data.get('profiles'), dict) else {}
@@ -358,49 +369,116 @@ def cmd_uninstall(args):
     except (TypeError, ValueError):
         base = None
 
-    actions = []
-    if cfg_path.exists():
-        if args.dry_run:
-            actions.append(f'[dry-run] 将删除配置：{cfg_path}')
-        else:
-            cfg_path.unlink()
-            actions.append(f'已删除配置：{cfg_path}')
-
     remaining_profiles = {k: v for k, v in profiles.items() if k != args.profile}
-    if has_profile or profiles:
-        if remaining_profiles:
-            if args.dry_run:
-                actions.append(f'[dry-run] 将从凭据文件移除 profile={args.profile}：{cred_path}')
-            else:
-                new_data = dict(cred_data)
-                new_data['version'] = new_data.get('version', 1)
-                new_data['profiles'] = remaining_profiles
-                write_json(cred_path, new_data)
-                actions.append(f'已从凭据文件移除 profile={args.profile}：{cred_path}')
-        elif cred_path.exists():
-            if args.dry_run:
-                actions.append(f'[dry-run] 将删除凭据文件：{cred_path}')
-            else:
-                cred_path.unlink()
-                actions.append(f'已删除凭据文件：{cred_path}')
+    remove_config = cfg_path.exists() and (not remaining_profiles or args.force)
 
     home_cfg_dir = pathlib.Path('~/.yishan_awc').expanduser()
     outbox_dir = pathlib.Path(cfg.get('outbox_dir') or '~/.yishan_awc/outbox').expanduser()
     safe_outbox = ((cfg_path.parent == home_cfg_dir and outbox_dir == home_cfg_dir / 'outbox')
                    or cfg_path.parent in outbox_dir.parents)
-    if not remaining_profiles and safe_outbox and outbox_dir.exists() and outbox_dir.is_dir():
-        if args.dry_run:
-            actions.append(f'[dry-run] 将删除离线队列目录：{outbox_dir}')
-        else:
+    remove_outbox = (not remaining_profiles and safe_outbox and outbox_dir.exists() and outbox_dir.is_dir())
+    pending_outbox = _count_pending_outbox(outbox_dir) if remove_outbox else 0
+
+    warnings = []
+    if remaining_profiles and not args.force and cfg_path.exists():
+        names = ', '.join(sorted(remaining_profiles.keys()))
+        warnings.append(f'保留共用配置文件 {cfg_path}（凭据中仍有其他 profile：{names}；如需一并删除请加 --force）')
+    if pending_outbox > 0:
+        warnings.append(f'离线队列 {outbox_dir} 中仍有 {pending_outbox} 条未发送的工作日志，卸载后会丢失（建议先运行 python3 agent_cli.py replay 补报）')
+    if admin_session_path.exists() and not args.purge_admin:
+        warnings.append(f'本机仍保留管理员登录凭据 {admin_session_path}；如需彻底清理并注销会话，请加 --purge-admin')
+
+    planned = []
+    if remove_config:
+        planned.append(('remove_config', f'删除配置文件：{cfg_path}'))
+    if has_profile or profiles:
+        if remaining_profiles:
+            planned.append(('trim_profile', f'从凭据文件移除 profile={args.profile}：{cred_path}'))
+        elif cred_path.exists():
+            planned.append(('remove_cred', f'删除凭据文件：{cred_path}'))
+    if remove_outbox:
+        suffix = f'（含 {pending_outbox} 条未发送日志）' if pending_outbox > 0 else ''
+        planned.append(('remove_outbox', f'删除离线队列目录：{outbox_dir}{suffix}'))
+    if args.revoke_remote and mode == 'cloud' and agent_id and base:
+        planned.append(('revoke_remote', f'吊销云端 Agent 白名单：{agent_id}（{base}）'))
+    if args.purge_admin and admin_session_path.exists():
+        planned.append(('purge_admin', f'注销并删除管理员登录凭据：{admin_session_path}'))
+
+    interactive = sys.stdin.isatty() and not args.yes and not args.json and not args.dry_run
+    if interactive and planned:
+        log('即将执行以下卸载操作：')
+        for _kind, desc in planned:
+            log(f'  - {desc}')
+        for w in warnings:
+            log(f'⚠ {w}')
+        ans = ask('确认执行卸载？输入 yes 确认：')
+        if ans.lower() != 'yes':
+            return emit(args, {'ok': False, 'cancelled': True, 'message': '已取消卸载'}, EXIT_CANCEL)
+
+    actions = []
+    remote_revoked = False
+
+    if args.dry_run:
+        actions = [f'[dry-run] 将{desc}' for _kind, desc in planned]
+    else:
+        if args.revoke_remote and mode == 'cloud' and agent_id and base:
+            sessions = read_json(admin_session_path) or {}
+            entry = sessions.get(base) if isinstance(sessions.get(base), dict) else None
+            admin_token = os.environ.get('YISHAN_AWC_ADMIN_TOKEN') or (entry.get('token') if entry else None)
+            if admin_token:
+                st, body, err = http_json('POST', f'{base}/api/v1/admin/agents/{agent_id}/revoke', token=admin_token)
+                if st == 200:
+                    remote_revoked = True
+                    actions.append(f'已吊销云端 Agent 白名单：{agent_id}')
+                else:
+                    warnings.append(f'远端吊销失败（{detail_of(body, err or f"HTTP {st}")}），请手动执行 admin_cli.py revoke')
+            else:
+                warnings.append(f'未找到 {base} 的管理员登录会话，跳过远端吊销，请手动执行 admin_cli.py revoke {agent_id}')
+
+        if remove_config and cfg_path.exists():
+            cfg_path.unlink()
+            actions.append(f'已删除配置：{cfg_path}')
+
+        if has_profile or profiles:
+            if remaining_profiles:
+                new_data = dict(cred_data)
+                new_data['version'] = new_data.get('version', 1)
+                new_data['profiles'] = remaining_profiles
+                write_json(cred_path, new_data)
+                actions.append(f'已从凭据文件移除 profile={args.profile}：{cred_path}')
+            elif cred_path.exists():
+                cred_path.unlink()
+                actions.append(f'已删除凭据文件：{cred_path}')
+
+        if remove_outbox and outbox_dir.exists():
             shutil.rmtree(outbox_dir, ignore_errors=True)
             actions.append(f'已删除离线队列目录：{outbox_dir}')
+
+        if args.purge_admin and admin_session_path.exists():
+            sessions = read_json(admin_session_path) or {}
+            for ep, entry in sessions.items():
+                if isinstance(entry, dict) and entry.get('token'):
+                    try:
+                        http_json('POST', ep.rstrip('/') + '/api/v1/auth/logout', token=entry['token'], timeout=4)
+                    except Exception:
+                        pass
+            admin_session_path.unlink()
+            actions.append(f'已注销并删除管理员登录凭据：{admin_session_path}')
+
+        if cfg_path.parent == home_cfg_dir and home_cfg_dir.exists():
+            try:
+                if not any(home_cfg_dir.iterdir()):
+                    home_cfg_dir.rmdir()
+                    actions.append(f'已清理空目录：{home_cfg_dir}')
+            except OSError:
+                pass
 
     agent_cleanup = [
         '从 MCP 客户端配置中移除 yishan_awc 条目（如 mcpServers.yishan_awc）',
         '删除为本服务创建的 Agent 规则 / 技能文件（如 ~/.agents/skills/ 下的相关目录）',
     ]
     server_cleanup = []
-    if mode == 'cloud' and agent_id:
+    if mode == 'cloud' and agent_id and not remote_revoked:
         prefix = f'python3 scripts/admin_cli.py --endpoint {base}' if base else 'python3 scripts/admin_cli.py'
         server_cleanup = [
             f'{prefix} revoke {agent_id}（吊销，保留记录）',
@@ -415,6 +493,8 @@ def cmd_uninstall(args):
         message = '卸载演练（未修改文件）：\n' + '\n'.join(actions or ['未发现本机配置文件'])
     else:
         message = '本机接入已卸载：' + ('；'.join(actions) if actions else '未发现配置文件或凭据')
+    if warnings:
+        message += '\n注意：' + '；'.join(warnings)
     if agent_cleanup:
         message += '\n仍需手动处理：' + '；'.join(agent_cleanup)
     if server_cleanup:
@@ -428,6 +508,9 @@ def cmd_uninstall(args):
         'profile': args.profile,
         'config_file': str(cfg_path),
         'credentials_file': str(cred_path),
+        'pending_outbox_events': pending_outbox,
+        'remote_revoked': remote_revoked,
+        'warnings': warnings,
         'removed': [] if args.dry_run else actions,
         'would_remove': actions if args.dry_run else [],
         'agent_cleanup': agent_cleanup,

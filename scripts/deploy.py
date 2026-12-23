@@ -452,8 +452,6 @@ def _nginx_config(install_dir, host, port, api_port, scheme, tls_cert=None, tls_
         }}
         location = /health {{ proxy_pass http://127.0.0.1:{api_port}; }}
         location = /agent-onboarding.md {{ proxy_pass http://127.0.0.1:{api_port}; }}
-        location /docs {{ proxy_pass http://127.0.0.1:{api_port}; }}
-        location = /openapi.json {{ proxy_pass http://127.0.0.1:{api_port}; }}
         location /assets/ {{ expires 30d; try_files $uri =404; }}
         location / {{ try_files $uri $uri/ /index.html; }}"""
     if scheme == 'https':
@@ -609,6 +607,7 @@ def deploy_cloud_native(args, install_dir, public_url, host, json_mode=False):
         'YISHAN_AWC_DB': str(install_dir / 'data' / 'data.sqlite3'),
         'YISHAN_AWC_KEYS_FILE': str(keys_path),
         'YISHAN_AWC_REQUIRE_AUTH': '1',
+        'YISHAN_AWC_TRUST_PROXY': '1',
         'YISHAN_AWC_PUBLIC_URL': public_url,
         'YISHAN_AWC_SUPERADMIN_USERNAME': sa_user,
         'YISHAN_AWC_SUPERADMIN_PASSWORD': sa_pw,
@@ -956,6 +955,8 @@ def parse_args(argv=None):
     p.add_argument('--json', action='store_true', help='输出 JSON 结果（日志走 stderr）')
     p.add_argument('--dry-run', action='store_true', help='只展示部署参数，不实际执行')
     p.add_argument('--stop', action='store_true', help='停止本机本地部署启动的 API 服务（配合 --mode local 或 --port）')
+    p.add_argument('--uninstall', action='store_true', help='卸载服务端部署（支持本地与云端；默认保留数据库，支持 --dry-run 预览）')
+    p.add_argument('--purge-data', action='store_true', help='配合 --uninstall：连同数据库文件 / Docker 数据卷一并删除（不可恢复）')
     p.add_argument('--config-stdin', action='store_true', help='从标准输入读取 JSON 配置（Agent/远程调用用）')
     p.add_argument('--host', help='云端公网域名或 IP')
     p.add_argument('--scheme', choices=['http', 'https'], help='云端访问协议（默认 https）')
@@ -975,6 +976,140 @@ def parse_args(argv=None):
     p.add_argument('--ssh-key', help='SSH 私钥路径')
     p.add_argument('--on-server', action='store_true', help=argparse.SUPPRESS)
     return p.parse_args(argv)
+
+
+def _confirm_uninstall(actions, args, json_mode=False):
+    if args.dry_run:
+        return True
+    interactive = not args.yes and not json_mode and sys.stdin.isatty()
+    if not args.yes and not interactive:
+        raise DeployError('非交互模式下执行 --uninstall 必须显式传入 --yes（建议先用 --dry-run 预览）')
+    if interactive:
+        print('即将执行以下服务端卸载操作：')
+        for item in actions:
+            print(f'  - {item}')
+        if args.purge_data:
+            print('⚠ 已开启 --purge-data：历史数据库 / 数据卷将被永久删除且无法恢复！')
+        ans = ask('确认执行卸载？输入 yes 确认', '')
+        if ans.lower() != 'yes':
+            raise DeployError('已取消卸载')
+    return True
+
+
+def uninstall_local(args, json_mode=False):
+    port = int(args.port or 8765)
+    targets = [ROOT / '.venv', ROOT / 'logs', ROOT / 'agent-onboarding.md', ROOT / 'keys.json']
+    if args.purge_data:
+        targets += [ROOT / 'data.sqlite3', ROOT / 'data.sqlite3-wal', ROOT / 'data.sqlite3-shm']
+    existing = [p for p in targets if p.exists()]
+    planned = [f'尝试停止本地 API 服务（端口 {port}）'] + [f'删除 {p}' for p in existing]
+    _confirm_uninstall(planned, args, json_mode=json_mode)
+    if args.dry_run:
+        return {'ok': True, 'dry_run': True, 'mode': 'local', 'purge_data': bool(args.purge_data), 'would_remove': planned}
+    removed = []
+    try:
+        res = stop_local(args, json_mode=True)
+        if res.get('stopped'):
+            pid_val = res.get('pid')
+            removed.append(f'已停止本地 API（PID {pid_val}）')
+    except DeployError as exc:
+        removed.append(f'跳过停止本地服务：{exc}')
+    for p in existing:
+        if p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            p.unlink(missing_ok=True)
+        removed.append(f'已删除 {p}')
+    notes = [] if args.purge_data else ['已保留数据库 data.sqlite3（如需一并删除请加 --purge-data）']
+    return {'ok': True, 'dry_run': False, 'mode': 'local', 'purge_data': bool(args.purge_data), 'removed': removed, 'notes': notes}
+
+
+def uninstall_cloud(args, json_mode=False):
+    install_dir = pathlib.Path(args.install_dir or '/opt/yishan_awc').resolve()
+    runtime = args.runtime or 'auto'
+    has_docker_env = (install_dir / 'deploy' / '.env').exists()
+    unit_path = pathlib.Path('/etc/systemd/system/yishan-awc.service')
+    has_native = unit_path.exists() or (install_dir / 'yishan_awc.env').exists()
+    if runtime == 'auto':
+        if has_docker_env and not has_native:
+            runtime = 'docker'
+        elif has_native:
+            runtime = 'native'
+        else:
+            runtime = 'docker' if _docker_available() else 'native'
+
+    if runtime == 'docker':
+        planned = ['停止并移除 Docker 容器（docker compose down' + (' -v，含数据卷' if args.purge_data else '，保留数据卷') + '）']
+        file_targets = [install_dir / 'deploy' / '.env', install_dir / 'agent-onboarding.md', install_dir / 'keys.json']
+        existing = [p for p in file_targets if p.exists()]
+        planned += [f'删除 {p}' for p in existing]
+        _confirm_uninstall(planned, args, json_mode=json_mode)
+        if args.dry_run:
+            return {'ok': True, 'dry_run': True, 'mode': 'cloud', 'runtime': 'docker', 'purge_data': bool(args.purge_data), 'would_remove': planned}
+        removed = []
+        if _docker_available() and (install_dir / 'deploy' / 'docker-compose.yml').exists():
+            down_args = ['down', '-v'] if args.purge_data else ['down']
+            env_file = install_dir / 'deploy' / '.env'
+            cmd = ['docker', 'compose', '-f', 'deploy/docker-compose.yml']
+            if env_file.exists():
+                cmd += ['--env-file', 'deploy/.env']
+            cmd += down_args
+            run(cmd, cwd=str(install_dir), check=False, json_mode=json_mode)
+            removed.append('已停止并移除 Docker 容器' + ('及数据卷' if args.purge_data else ''))
+        for p in existing:
+            p.unlink(missing_ok=True)
+            removed.append(f'已删除 {p}')
+        notes = [] if args.purge_data else ['已保留 Docker 数据卷（如需彻底删除数据请加 --purge-data）']
+        return {'ok': True, 'dry_run': False, 'mode': 'cloud', 'runtime': 'docker', 'purge_data': bool(args.purge_data), 'removed': removed, 'notes': notes}
+
+    if os.name != 'posix' or (not args.dry_run and os.geteuid() != 0):
+        raise DeployError('云端原生卸载需要 Linux 环境并使用 root/sudo 权限执行')
+    nginx_files = [
+        pathlib.Path('/etc/nginx/sites-enabled/yishan-awc'),
+        pathlib.Path('/etc/nginx/sites-available/yishan-awc'),
+        pathlib.Path('/etc/nginx/conf.d/yishan-awc.conf'),
+    ]
+    existing_nginx = [p for p in nginx_files if p.exists() or p.is_symlink()]
+    dir_targets = [install_dir / '.venv', install_dir / 'logs', install_dir / 'yishan_awc.env', install_dir / 'keys.json', install_dir / 'agent-onboarding.md']
+    if args.purge_data:
+        dir_targets.append(install_dir / 'data')
+    existing_files = [p for p in dir_targets if p.exists()]
+    planned = []
+    if unit_path.exists():
+        planned.append(f'停止并删除 systemd 服务：{unit_path}')
+    planned += [f'删除 Nginx 配置：{p}' for p in existing_nginx]
+    planned += [f'删除 {p}' for p in existing_files]
+    if args.purge_data:
+        planned.append('删除系统运行用户 yishan_awc（若存在）')
+    _confirm_uninstall(planned, args, json_mode=json_mode)
+    if args.dry_run:
+        return {'ok': True, 'dry_run': True, 'mode': 'cloud', 'runtime': 'native', 'purge_data': bool(args.purge_data), 'would_remove': planned}
+    removed = []
+    if unit_path.exists():
+        run(['systemctl', 'disable', '--now', 'yishan-awc'], check=False, capture=True)
+        unit_path.unlink(missing_ok=True)
+        run(['systemctl', 'daemon-reload'], check=False, capture=True)
+        removed.append(f'已停止并删除 {unit_path}')
+    for p in existing_nginx:
+        p.unlink(missing_ok=True)
+        removed.append(f'已删除 {p}')
+    if existing_nginx and shutil.which('nginx'):
+        if run(['nginx', '-t'], capture=True, check=False).returncode == 0:
+            run(['systemctl', 'reload', 'nginx'], check=False, capture=True)
+            removed.append('已重载 Nginx 配置')
+    for p in existing_files:
+        if p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            p.unlink(missing_ok=True)
+        removed.append(f'已删除 {p}')
+    if args.purge_data:
+        if subprocess.run(['id', '-u', 'yishan_awc'], capture_output=True).returncode == 0:
+            run(['userdel', 'yishan_awc'], check=False, capture=True)
+            removed.append('已删除系统用户 yishan_awc')
+    data_dir = install_dir / 'data'
+    notes = [] if args.purge_data else [f'已保留数据目录 {data_dir}（如需彻底删除数据请加 --purge-data）']
+    return {'ok': True, 'dry_run': False, 'mode': 'cloud', 'runtime': 'native', 'purge_data': bool(args.purge_data), 'removed': removed, 'notes': notes}
 
 
 def merge_config_stdin(args):
@@ -1006,6 +1141,21 @@ def main(argv=None):
             if args.mode == 'cloud':
                 raise DeployError('--stop 仅用于停止本地部署的 API；云端请使用 systemctl 或 docker compose 管理')
             stop_local(args, json_mode=json_mode)
+            return 0
+        if args.uninstall:
+            if args.ssh:
+                raise DeployError('暂不支持通过 --ssh 远程卸载；请登录目标服务器后执行 python3 scripts/deploy.py --mode cloud --uninstall')
+            mode = args.mode or 'local'
+            res = uninstall_local(args, json_mode=json_mode) if mode == 'local' else uninstall_cloud(args, json_mode=json_mode)
+            if json_mode:
+                print(json.dumps(res, ensure_ascii=False))
+            else:
+                header = '服务端卸载演练（未修改文件）：' if res.get('dry_run') else '服务端卸载完成：'
+                print(header)
+                for item in (res.get('would_remove') if res.get('dry_run') else res.get('removed')) or ['无需要清理的项目']:
+                    print(f'  - {item}')
+                for note in res.get('notes') or []:
+                    print(f'提示：{note}')
             return 0
         args = collect_args(args)
         if args.dry_run:
