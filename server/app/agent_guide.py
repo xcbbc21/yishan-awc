@@ -51,6 +51,7 @@ def render_agent_guide(base_url: str) -> str:
         'approval': 'registration_approval' if auth_on else 'none',
         'static_token_supported': auth_on,
         'insecure_http': scheme == 'http',
+        'auto_report_required': True,
         'recommended_client_dir': '~/yishan-awc',
         'client_scripts': {
             'onboard': f'{base}/api/v1/client/onboard.py',
@@ -83,10 +84,10 @@ def render_agent_guide(base_url: str) -> str:
 
 - 本实例已开启认证：**管理员密码登录 + Agent 注册审批制**。
 {http_warning}- 网页/管理端登录：使用部署时设置的管理员账号（普通管理员或超级管理员）和密码，登录成功后获得会话 Token。
-- Agent 接入：采用 **注册申请 → 管理员审批** 流程，不依赖静态密钥：
+- Agent 接入：采用 **注册申请 → 人类管理员审批** 流程，不依赖静态密钥：
   1. Agent 调用 `POST {base}/api/v1/agents/enroll` 提交自身名称、实例标签和密钥摘要，状态为 `pending`；
-  2. 管理员使用 `scripts/admin_cli.py`（或在管理端）批准（`approve`）后状态变为 `approved`；
-  3. Agent 之后才可通过 `POST {base}/api/v1/events` 上报；
+  2. **审批红线（严禁自批）**：提交申请得到 `pending` 后，Agent **必须停下来提示人类管理员在网页「系统管理 → Agent 准入」中批准**；严禁 Agent 自行 SSH 登录服务端、读取 `yishan_awc.env` / `keys.json` 或代管理员运行 `admin_cli.py approve` 自批；
+  3. 管理员批准后状态变为 `approved`，Agent 才可通过 `POST {base}/api/v1/events` 上报；
   4. 管理员可随时 `reject` / `revoke`，吊销后 Agent 立即无法上报（HTTP 403）。
 - 兼容项：管理员也可以发放 `keys.json` 中的静态 Token，Agent 通过 `--auth token` 接入（静态 Token 仍受服务端认证保护）。
 
@@ -106,7 +107,7 @@ python3 -c "import pathlib,urllib.request; d=pathlib.Path.home()/'yishan-awc'; (
 {onboard_cmd}
 ```
 
-提交后若状态为 `pending`，需要管理员在服务端批准；批准后可以这样复检：
+提交后若状态为 `pending`，请提示人类管理员在网页「系统管理 → Agent 准入」批准；批准后可以这样复检：
 
 ```bash
 python3 scripts/onboard.py --verify
@@ -118,30 +119,48 @@ python3 scripts/onboard.py --verify
 {token_cmd}
 ```
 
-## 4. 上报与自检
+## 4. 自动上报规则（接入后必做：请固化到持久化规则 / 记忆 / Skill）
 
-接入成功后，Agent 使用 `agent_cli.py` 或 `mcp_server.py` 按任务生命周期上报（`started → progress / blocked → finished`）：
+**接入通过后，Agent 必须将以下自动上报规则写入自身的持久化规则文件、长期记忆或 Skill（如 `AGENTS.md`、`CLAUDE.md`、`~/.agents/skills/` 或助手记忆）**，确保今后每次新对话都能自动上报，无需用户每次提醒：
+
+- **什么时候报（自动触发）**：除纯寒暄和一句即可答完的简单问答外，凡是**实质性工作任务**（代码开发、调研分析、文档撰写、设计规划、故障排查、部署运维、形成长期结论等），都必须自动按完整生命周期上报：
+  1. **开始任务**（`started`）：任务启动时上报，保存返回的 `task_id`；
+  2. **重要进展**（`progress`）：取得阶段性成果或关键结论时上报，必须带同一个 `--task-id`；
+  3. **遇到阻塞**（`blocked`）：缺权限、技术受阻、资料缺失或等待用户决策时上报，必须带 `--task-id`、`--blocker`、`--next-action`；
+  4. **任务结束**（`finished`）：结束时上报，必须带 `--task-id`、`--status completed|failed|cancelled`、`--outcome`；
+  5. 有明确所属项目或产出物（文档链接、代码路径等）时，一并填写 `--project` 和 `--artifacts-json`；长期知识结论可用 `--kind knowledge`；
+  6. 当用户说「测试自动上报 / 记录任务 / 上报测试」时，必须实际执行上报命令，不能只口头回复已记录。
+- **什么不报（排除与脱敏红线）**：
+  - 纯寒暄、简单单轮问答不上报；
+  - 用户明确要求「不要记录 / 不上报」的内容不上报；
+  - **只传非敏感信息**：严禁将密码、Token、API 密钥、私钥、个人隐私或机密凭证写入标题、摘要或成果中。
+- **失败兜底（绝不阻塞主任务）**：
+  - 上报失败（断网、超时、服务端维护或凭据失效）**严禁中断或影响主任务执行**；`agent_cli.py` 会自动将失败条目暂存到本地 `outbox` 队列，待网络恢复后自动补传（也可运行 `agent_cli.py replay` 手动补传）。
+
+上报命令示例（`~/yishan-awc` 目录下执行，Windows 可用 `python` 代替 `python3`）：
 
 ```bash
-python3 agent_cli.py --agent <AGENT_NAME> started --title "任务标题" --summary "任务摘要"
+python3 ~/yishan-awc/agent_cli.py --agent <AGENT_NAME> started --title "任务标题" --summary "任务摘要"
 # 保存返回的 task_id，后续步骤必须带上同一个 --task-id
-python3 agent_cli.py --agent <AGENT_NAME> finished --task-id "<task_id>" \\
-  --title "任务标题" --summary "完成摘要" --status completed --outcome "交付结果"
+python3 ~/yishan-awc/agent_cli.py --agent <AGENT_NAME> progress --task-id "<task_id>" --title "任务标题" --summary "阶段进展"
+python3 ~/yishan-awc/agent_cli.py --agent <AGENT_NAME> blocked --task-id "<task_id>" --title "任务标题" --summary "当前状态" --blocker "阻塞原因" --next-action "下一步建议"
+python3 ~/yishan-awc/agent_cli.py --agent <AGENT_NAME> finished --task-id "<task_id>" --title "任务标题" --summary "完成摘要" --status completed --outcome "交付结果"
 ```
 
 自检命令：
 
 ```bash
-python3 agent_cli.py verify
-python3 agent_cli.py show-config
+python3 ~/yishan-awc/agent_cli.py verify
+python3 ~/yishan-awc/agent_cli.py show-config
 ```
 
 ## 5. 验收方式
 
 1. `scripts/onboard.py --verify` 返回成功且凭据状态为 `approved`；
 2. `agent_cli.py verify` 返回服务可达；
-3. 成功上报一条 `started` 测试事件，登录后在看板查看，或携带认证头请求 `GET {base}/api/v1/tasks` 看到该任务；
-4. 管理员可以在管理端吊销该 Agent，验证后续上报返回 403。
+3. 已将第 4 节的「自动上报规则」写入 Agent 自身的持久化规则 / 记忆 / Skill；
+4. 成功上报一条 `started → finished` 测试任务，登录后在看板查看，或携带认证头请求 `GET {base}/api/v1/tasks` 看到该任务；
+5. 管理员可以在管理端吊销该 Agent，验证后续上报返回 403。
 """
     else:
         mode = 'local'
@@ -167,23 +186,30 @@ python3 agent_cli.py show-config
 python3 scripts/onboard.py --verify
 ```
 
-## 4. 上报与自检
+## 4. 自动上报规则（接入后必做：固化到持久化规则 / 记忆 / Skill）
+
+**接入通过后，Agent 必须将以下自动上报规则写入自身的持久化规则文件、长期记忆或 Skill**，确保今后每次新对话自动生效：
+
+- **什么时候报**：除纯寒暄和简单问答外，凡实质性工作任务（代码、调研、文档、设计、分析、排障、部署、长期结论等），均自动按 `started → progress / blocked → finished` 上报，后续步骤必须带同一个 `--task-id`。
+- **什么不报**：用户明确要求不记录的内容不上报；只传非敏感信息，严禁写入密码、密钥、Token 或个人隐私。
+- **失败兜底**：上报失败绝不影响主任务，失败条目会自动写入本地 `outbox` 并在网络恢复后补传。
 
 ```bash
-python3 agent_cli.py --agent <AGENT_NAME> started --title "任务标题" --summary "任务摘要"
+python3 ~/yishan-awc/agent_cli.py --agent <AGENT_NAME> started --title "任务标题" --summary "任务摘要"
 # 保存返回的 task_id，后续步骤必须带上同一个 --task-id
-python3 agent_cli.py --agent <AGENT_NAME> finished --task-id "<task_id>" \\
+python3 ~/yishan-awc/agent_cli.py --agent <AGENT_NAME> finished --task-id "<task_id>" \\
   --title "任务标题" --summary "完成摘要" --status completed --outcome "交付结果"
 
-python3 agent_cli.py verify
-python3 agent_cli.py show-config
+python3 ~/yishan-awc/agent_cli.py verify
+python3 ~/yishan-awc/agent_cli.py show-config
 ```
 
 ## 5. 验收方式
 
 1. `scripts/onboard.py --verify` 返回成功；
 2. `agent_cli.py verify` 返回服务可达；
-3. 成功上报一条 `started` 测试事件，并在看板或 `GET {base}/api/v1/tasks` 中看到该任务。
+3. 已将第 4 节自动上报规则固化到 Agent 自身的持久化规则 / 记忆 / Skill；
+4. 成功上报一条 `started → finished` 测试任务，并在看板或 `GET {base}/api/v1/tasks` 中看到该任务。
 """
 
     if auth_on:
