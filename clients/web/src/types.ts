@@ -104,3 +104,26 @@ export interface SearchResultItem {
   events: WorkEvent[];
   latestEvent: WorkEvent;
 }
+
+export type AgentStatus = 'pending' | 'approved' | 'rejected' | 'revoked';
+
+export interface AgentRecord {
+  agent_id: string;
+  agent_name: string;
+  instance_label: string;
+  status: AgentStatus;
+  note: string;
+  created_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  last_seen_at: string | null;
+}
+
+export interface AuthMeResult {
+  username?: string;
+  name: string;
+  role: string;
+  auth_type?: string;
+  expires_at?: string | null;
+  agent_id?: string | null;
+}

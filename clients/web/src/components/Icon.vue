@@ -17,6 +17,7 @@ const paths = {
   batch: 'M8 8h12v12H8zM4 15V4h11m-4 10 2 2 4-4',
   inbox: 'M3 13l3-9h12l3 9v6q0 1-1 1H4q-1 0-1-1zM3 13h6l1 2h4l1-2h6',
   folder: 'M3 6q0-1 1-1h6l2 2h8q1 0 1 1v10q0 1-1 1H4q-1 0-1-1z',
+  shield: 'M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3Zm-2.5 9.2 1.8 1.8 3.7-3.8',
 };
 defineProps<{ name: keyof typeof paths; size?: number }>();
 </script>

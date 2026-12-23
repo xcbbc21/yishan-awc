@@ -1,7 +1,7 @@
 // Yishan_AWC · Web 客户端 API 封装
 // 请求体类型由 contracts/openapi.json 生成（src/api/schema.d.ts），服务端与客户端只通过这套 HTTP 契约交互。
 import type { components } from './schema';
-import type { TaskItem, WorkEvent } from '../types';
+import type { AgentRecord, AgentStatus, AuthMeResult, TaskItem, WorkEvent } from '../types';
 
 export type EventInput = components['schemas']['Event'];
 export type BatchDeleteInput = components['schemas']['BatchDeleteEvents'];
@@ -160,6 +160,33 @@ export const api = {
     const body: BatchDeleteInput = { event_ids: eventIds };
     return request<BatchDeleteResult>('/api/v1/events/batch-delete', {
       method: 'POST', token, body, prefix: '批量删除失败：',
+    });
+  },
+  me(token: string): Promise<AuthMeResult> {
+    return request<AuthMeResult>('/api/v1/auth/me', { token });
+  },
+  listAgents(token: string, status?: AgentStatus): Promise<AgentRecord[]> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return request<AgentRecord[]>(`/api/v1/admin/agents${qs}`, { token, prefix: '加载 Agent 列表失败：' });
+  },
+  approveAgent(token: string, agentId: string): Promise<AgentRecord> {
+    return request<AgentRecord>(`/api/v1/admin/agents/${encodeURIComponent(agentId)}/approve`, {
+      method: 'POST', token, prefix: '批准失败：',
+    });
+  },
+  rejectAgent(token: string, agentId: string): Promise<AgentRecord> {
+    return request<AgentRecord>(`/api/v1/admin/agents/${encodeURIComponent(agentId)}/reject`, {
+      method: 'POST', token, prefix: '拒绝失败：',
+    });
+  },
+  revokeAgent(token: string, agentId: string): Promise<AgentRecord> {
+    return request<AgentRecord>(`/api/v1/admin/agents/${encodeURIComponent(agentId)}/revoke`, {
+      method: 'POST', token, prefix: '吊销失败：',
+    });
+  },
+  deleteAgent(token: string, agentId: string): Promise<{ ok: boolean; agent_id: string }> {
+    return request<{ ok: boolean; agent_id: string }>(`/api/v1/admin/agents/${encodeURIComponent(agentId)}`, {
+      method: 'DELETE', token, prefix: '删除 Agent 失败：',
     });
   },
 };

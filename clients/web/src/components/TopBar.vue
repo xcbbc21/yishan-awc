@@ -42,6 +42,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
       </label>
       <button id="refresh-btn" type="button" class="btn refresh-btn" :class="{ spinning: store.loading || store.refreshing }"
         title="刷新数据" aria-label="刷新数据" @click="store.refreshClick()"><Icon name="refresh" /><span>刷新</span></button>
+      <button v-if="store.authRequired && store.loaded" id="agents-btn" type="button" class="btn agents-btn"
+        title="Agent 准入审批与白名单管理" @click="store.openAgentsModal()">
+        <Icon name="shield" /><span>Agent 准入</span>
+        <span v-if="store.pendingAgentCount" class="pending-badge">{{ store.pendingAgentCount }}</span>
+      </button>
       <button v-if="store.authRequired" id="key-btn" type="button" class="btn ghost" @click="store.showGate(true)">{{ store.loaded ? '重新登录' : '登录' }}</button>
       <button v-if="store.authRequired && store.loaded" id="logout-btn" type="button" class="btn ghost" @click="store.logout()">退出登录</button>
     </div>

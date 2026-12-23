@@ -8,7 +8,7 @@ import {
   monthGrid, monthStats, parseKey, searchResults, sortEventsAsc, statusLabel, hourlyEvents, timeShanghai,
   weekKeysOf, weekdayLabel, ALL_STATUSES,
 } from '../core/calendar';
-import type { CalendarView, Filters, TaskItem, TaskStatus, WorkEvent } from '../types';
+import type { AgentRecord, CalendarView, Filters, TaskItem, TaskStatus, WorkEvent } from '../types';
 
 export const KEY_STORAGE = 'yishan_awc_session_token';
 
@@ -23,6 +23,13 @@ export const useCalendarStore = defineStore('calendar', () => {
   const gateError = ref('');
   const gateUsername = ref('admin');
   const gateInput = ref('');
+  const userName = ref('');
+  const userRole = ref('');
+  const agentList = ref<AgentRecord[]>([]);
+  const agentsLoading = ref(false);
+  const agentsBusyId = ref<string | null>(null);
+  const agentsError = ref('');
+  const agentsModalOpen = ref(false);
 
   // ---------------- 数据 ----------------
   const events = ref<WorkEvent[]>([]);
@@ -57,6 +64,8 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   // ---------------- 派生数据 ----------------
   const canLoad = computed(() => !authRequired.value || !!key.value);
+  const pendingAgentCount = computed(() => agentList.value.filter(a => a.status === 'pending').length);
+  const isSuperAdmin = computed(() => userRole.value === 'super_admin' || !authRequired.value);
   const filterOpts = computed(() => filterOptions(tasks.value, events.value));
   const hasFilters = computed(() => filters.status !== 'all' || filters.agent !== 'all' || filters.project !== 'all' || !!searchInput.value);
   const statusTotals = computed(() => {
@@ -194,6 +203,9 @@ export const useCalendarStore = defineStore('calendar', () => {
       setStatus('ok', '已连接' + (authRequired.value ? '' : '（本地免验证）') + ' · ' + events.value.length + ' 事件 / ' + tasks.value.length + ' 任务');
       hideGate();
       validateSelections();
+      if (authRequired.value && key.value) {
+        void refreshAdminState();
+      }
     } catch (err) {
       const e = err as ApiError;
       error.value = e.message || '加载失败';
@@ -241,6 +253,11 @@ export const useCalendarStore = defineStore('calendar', () => {
     }
     key.value = '';
     localStorage.removeItem(KEY_STORAGE);
+    userName.value = '';
+    userRole.value = '';
+    agentList.value = [];
+    agentsError.value = '';
+    agentsModalOpen.value = false;
     events.value = [];
     tasks.value = [];
     loaded.value = false;
@@ -491,6 +508,95 @@ export const useCalendarStore = defineStore('calendar', () => {
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
   }
 
+  async function refreshAdminState() {
+    if (!key.value) return;
+    try {
+      const [meRes, agentsRes] = await Promise.all([
+        api.me(key.value).catch(() => null),
+        api.listAgents(key.value).catch(() => null),
+      ]);
+      if (meRes) {
+        userName.value = meRes.name || meRes.username || '';
+        userRole.value = meRes.role || '';
+      }
+      if (Array.isArray(agentsRes)) {
+        agentList.value = agentsRes;
+      }
+    } catch {
+      // 不阻塞主日历加载
+    }
+  }
+
+  async function loadAgents() {
+    if (!key.value && authRequired.value) return;
+    agentsLoading.value = true;
+    agentsError.value = '';
+    try {
+      const [meRes, list] = await Promise.all([
+        api.me(key.value).catch(() => null),
+        api.listAgents(key.value),
+      ]);
+      if (meRes) {
+        userName.value = meRes.name || meRes.username || '';
+        userRole.value = meRes.role || '';
+      }
+      agentList.value = Array.isArray(list) ? list : [];
+    } catch (err) {
+      const e = err as ApiError;
+      agentsError.value = e.message || '加载 Agent 列表失败';
+      if (e.auth && e.status === 401) showGate(false, e.message);
+    } finally {
+      agentsLoading.value = false;
+    }
+  }
+
+  function openAgentsModal() {
+    agentsModalOpen.value = true;
+    void loadAgents();
+  }
+
+  function closeAgentsModal() {
+    agentsModalOpen.value = false;
+    agentsError.value = '';
+  }
+
+  async function runAgentAction(agentId: string, action: () => Promise<unknown>) {
+    if (agentsBusyId.value) return;
+    agentsBusyId.value = agentId;
+    agentsError.value = '';
+    try {
+      await action();
+      await loadAgents();
+    } catch (err) {
+      const e = err as ApiError;
+      agentsError.value = e.message || '操作失败';
+      if (e.auth && e.status === 401) showGate(false, e.message);
+    } finally {
+      agentsBusyId.value = null;
+    }
+  }
+
+  async function approveAgent(agentId: string) {
+    await runAgentAction(agentId, () => api.approveAgent(key.value, agentId));
+  }
+
+  async function rejectAgent(agentId: string) {
+    if (!window.confirm('确定拒绝该 Agent 的准入申请吗？')) return;
+    await runAgentAction(agentId, () => api.rejectAgent(key.value, agentId));
+  }
+
+  async function revokeAgent(agentId: string, label?: string) {
+    const name = label || agentId;
+    if (!window.confirm(`确定吊销「${name}」的上报权限吗？吊销后该 Agent 将立即无法上报。`)) return;
+    await runAgentAction(agentId, () => api.revokeAgent(key.value, agentId));
+  }
+
+  async function deleteAgent(agentId: string, label?: string) {
+    const name = label || agentId;
+    if (!window.confirm(`确定彻底删除「${name}」的白名单记录吗？此操作不可恢复。`)) return;
+    await runAgentAction(agentId, () => api.deleteAgent(key.value, agentId));
+  }
+
   function refreshClick() {
     if (!canLoad.value) showGate(false);
     else void loadData();
@@ -500,11 +606,12 @@ export const useCalendarStore = defineStore('calendar', () => {
     KEY_STORAGE,
     // state
     key, authRequired, gateVisible, gateCancellable, gateError, gateUsername, gateInput,
+    userName, userRole, agentList, agentsLoading, agentsBusyId, agentsError, agentsModalOpen,
     events, tasks, loaded, loading, refreshing, error, statusKind, statusText,
     todayKey, selectedDay, year, month, view, selectedTaskId, filters, searchInput, autoRefresh,
     batchMode, selectedEventIds, expandedTaskCards,
     // computed
-    canLoad, filterOpts, filtered, byDay, openTasks, calendarScope,
+    canLoad, pendingAgentCount, isSuperAdmin, filterOpts, filtered, byDay, openTasks, calendarScope,
     hasFilters, statusTotals, toggleStatus, selectedHour, selectHour, hours, dayEvents, latestFirst,
     detailLoading, isSearch, detailDayEvents, detailDaySummary, searchList,
     selectedTask, selectedTaskEvents, detailMode,
@@ -518,6 +625,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     openTask, backToDay, toggleExpand,
     toggleBatchMode, isEventSelected, setEventSelected, selectAllEvents, exitBatch,
     deleteEvent, deleteTask, batchDeleteSelected,
+    loadAgents, openAgentsModal, closeAgentsModal, approveAgent, rejectAgent, revokeAgent, deleteAgent,
     setupAutoRefresh, start, stop, refreshClick,
   };
 });

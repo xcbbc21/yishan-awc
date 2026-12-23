@@ -432,6 +432,60 @@ button:disabled { cursor: not-allowed; }
 .gate-error { color: #b91c1c; font-size: 12px; margin: 8px 0 0; min-height: 18px; line-height: 1.5; }
 .gate-tip { margin: 12px 0 0; color: var(--faint); font-size: 11px; text-align: center; line-height: 1.5; }
 
+/* ---------------- Agent 准入管理弹窗 ---------------- */
+.agents-btn { color: var(--text-2); background: #fff; }
+.pending-badge {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px;
+  padding: 0 5px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 600;
+  line-height: 1; font-variant-numeric: tabular-nums;
+}
+.admin-modal {
+  width: min(760px, 100%); max-height: min(84dvh, 720px); background: #fff; border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, .26); display: flex; flex-direction: column; overflow: hidden;
+  animation: gate-in .18s ease-out;
+}
+.admin-modal-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+  padding: 20px 22px 14px; border-bottom: 1px solid var(--line);
+}
+.admin-modal-head h2 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
+.admin-modal-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+.admin-modal-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.btn.icon-only { padding: 6px; }
+.admin-tabs {
+  display: flex; align-items: center; gap: 6px; padding: 12px 22px; border-bottom: 1px solid var(--line);
+  background: var(--surface-2); flex-wrap: wrap;
+}
+.admin-tabs button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 8px;
+  font-size: 13px; font-weight: 500; color: var(--muted); transition: background .15s, color .15s;
+}
+.admin-tabs button:hover { background: var(--surface-3); color: var(--text); }
+.admin-tabs button.active { background: #fff; color: var(--primary); font-weight: 600; box-shadow: var(--shadow-sm); }
+.tab-count {
+  font-size: 11.5px; padding: 0 6px; border-radius: 999px; background: var(--surface-3);
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.admin-tabs button.active .tab-count { background: var(--primary-soft); color: var(--primary); }
+.admin-modal-body { padding: 16px 22px 22px; overflow: auto; flex: 1; }
+.agent-admin-list { display: flex; flex-direction: column; gap: 10px; }
+.agent-admin-card {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: #fff;
+}
+.agent-admin-main { min-width: 0; flex: 1; }
+.agent-admin-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.agent-admin-name { font-size: 15px; color: var(--text); }
+.agent-admin-note { margin: 4px 0 6px; font-size: 13px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-admin-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
+.btn.danger-text { color: #b91c1c; }
+.btn.danger-text:hover { background: #fef2f2; color: #991b1b; }
+@media (max-width: 640px) {
+  .admin-modal-head, .admin-tabs, .admin-modal-body { padding-inline: 14px; }
+  .agent-admin-card { flex-direction: column; gap: 12px; }
+  .agent-admin-actions { width: 100%; justify-content: flex-end; }
+}
+
 .hidden { display: none !important; }
 .loading-line { font-size: 12px; color: var(--muted); padding: 8px 0; }
 .sr-only {
