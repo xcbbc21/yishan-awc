@@ -51,6 +51,12 @@ def render_agent_guide(base_url: str) -> str:
         'approval': 'registration_approval' if auth_on else 'none',
         'static_token_supported': auth_on,
         'insecure_http': scheme == 'http',
+        'recommended_client_dir': '~/yishan-awc',
+        'client_scripts': {
+            'onboard': f'{base}/api/v1/client/onboard.py',
+            'agent_cli': f'{base}/api/v1/client/agent_cli.py',
+            'mcp_server': f'{base}/api/v1/client/mcp_server.py',
+        },
         'uninstall_command': 'python3 scripts/onboard.py --uninstall',
     }
 
@@ -84,9 +90,17 @@ def render_agent_guide(base_url: str) -> str:
   4. 管理员可随时 `reject` / `revoke`，吊销后 Agent 立即无法上报（HTTP 403）。
 - 兼容项：管理员也可以发放 `keys.json` 中的静态 Token，Agent 通过 `--auth token` 接入（静态 Token 仍受服务端认证保护）。
 
-## 3. Agent 接入命令模板
+## 3. 获取客户端脚本与接入命令模板（Windows / macOS / Linux 通用）
 
-如本机尚未获取客户端脚本，请先克隆或同步本项目仓库，并在项目根目录执行以下命令。先把 `AGENT_NAME` 换成你自己的 Agent 名称（例如 `Codex`、`ChatGPT`、`Gemini`、`Antigravity`、`WorkBuddy`、`豆包`），`INSTANCE_LABEL` 换成设备或实例标签，然后运行（`--wait` 会等待管理员审批，最长默认 300 秒）：
+客户端脚本均为纯 Python 标准库实现，零第三方依赖，且可直接从当前服务端下载（无需访问 GitHub）：
+
+1. **确定客户端目录**：统一使用当前用户主目录下的 `yishan-awc`（macOS/Linux 为 `~/yishan-awc`，Windows 为 `%USERPROFILE%\\yishan-awc`）。若该目录已存在 `scripts/onboard.py` 和 `agent_cli.py`，可直接跳到第 2 步；若为新设备，先执行下面这一行跨平台命令下载脚本（Windows 若无 `python3` 可改用 `python`）：
+
+```bash
+python3 -c "import pathlib,urllib.request; d=pathlib.Path.home()/'yishan-awc'; (d/'scripts').mkdir(parents=True,exist_ok=True); [urllib.request.urlretrieve(u,d/p) for u,p in [('{base}/api/v1/client/onboard.py','scripts/onboard.py'),('{base}/api/v1/client/agent_cli.py','agent_cli.py'),('{base}/api/v1/client/mcp_server.py','mcp_server.py')]]"
+```
+
+2. **执行接入**：切换到该目录（`cd ~/yishan-awc`），把 `AGENT_NAME` 换成你自己的 Agent 名称（例如 `Codex`、`ChatGPT`、`Gemini`、`Antigravity`、`WorkBuddy`、`豆包`），`INSTANCE_LABEL` 换成设备或实例标签，然后运行（`--wait` 会等待管理员审批，最长默认 300 秒；Windows 上若无 `python3` 请用 `python`）：
 
 ```bash
 {onboard_cmd}
