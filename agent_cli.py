@@ -429,6 +429,12 @@ def build_payload(args):
         'title': args.title,
         'summary': args.summary,
     }
+    if getattr(args, 'project', None):
+        payload['project'] = args.project
+    if getattr(args, 'kind', None):
+        payload['kind'] = args.kind
+    if getattr(args, 'artifacts', None):
+        payload['artifacts'] = args.artifacts
     if args.event == 'finished':
         payload['outcome'] = args.outcome
     if args.event == 'blocked':
@@ -445,12 +451,26 @@ def parse_args(argv):
     parser.add_argument('--event-id', type=uuid.UUID, help='可选：固定 event_id，便于调用方自行幂等重试')
     parser.add_argument('--title')
     parser.add_argument('--summary')
+    parser.add_argument('--project', help='可选：任务所属项目名称')
+    parser.add_argument('--kind', choices=['task', 'knowledge'], help='可选：事件类型（task 或 knowledge）')
+    parser.add_argument('--artifacts-json', help='可选：产出物 JSON 数组，例如 [{"title":"文档","url":"https://..."}]')
     parser.add_argument('--status', choices=['completed', 'failed', 'cancelled'])
     parser.add_argument('--outcome')
     parser.add_argument('--blocker')
     parser.add_argument('--next-action')
     parser.add_argument('--replay-all', action='store_true', help='replay 时忽略退避时间，强制补报全部待发条目')
     args = parser.parse_args(argv)
+    args.artifacts = None
+    if args.artifacts_json:
+        try:
+            parsed_arts = json.loads(args.artifacts_json)
+        except ValueError:
+            parser.error('--artifacts-json must be valid JSON')
+        if not isinstance(parsed_arts, list) or not all(isinstance(x, dict) for x in parsed_arts):
+            parser.error('--artifacts-json must be a JSON array of objects')
+        if len(parsed_arts) > 20:
+            parser.error('--artifacts-json accepts at most 20 items')
+        args.artifacts = parsed_arts
 
     if args.event == 'replay':
         return args

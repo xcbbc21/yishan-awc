@@ -38,7 +38,7 @@ def _now():
 
 
 def _check_enroll_rate(request: Request):
-    host = request.client.host if request.client else 'unknown'
+    host = security.client_ip(request)
     now = time.monotonic()
     window = config.enroll_window_seconds()
     with _lock:

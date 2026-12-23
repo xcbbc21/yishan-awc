@@ -30,6 +30,30 @@ def transition_allowed(current_status, event_type, new_status):
     return False
 
 
+def _merge_task_payload(prev_payload, new_payload):
+    """合并任务快照：新事件未填 project/session_ref/parent_task_id 时沿用前序值，artifacts 增量去重保留。"""
+    if not isinstance(prev_payload, dict):
+        return dict(new_payload)
+    merged = dict(new_payload)
+    for field in ('project', 'session_ref', 'parent_task_id'):
+        if merged.get(field) is None and prev_payload.get(field) is not None:
+            merged[field] = prev_payload[field]
+    prev_arts = prev_payload.get('artifacts') if isinstance(prev_payload.get('artifacts'), list) else []
+    new_arts = new_payload.get('artifacts') if isinstance(new_payload.get('artifacts'), list) else []
+    if prev_arts or new_arts:
+        seen = set()
+        combined = []
+        for art in prev_arts + new_arts:
+            key = json.dumps(art, sort_keys=True, ensure_ascii=False)
+            if key not in seen:
+                seen.add(key)
+                combined.append(art)
+                if len(combined) >= 20:
+                    break
+        merged['artifacts'] = combined
+    return merged
+
+
 def recompute_task_snapshot(c, tid, now):
     """Rebuild a task snapshot from remaining applied events after a deletion.
 
@@ -48,15 +72,19 @@ def recompute_task_snapshot(c, tid, now):
     first = applied[0]
     last = applied[-1]
     first_payload = json.loads(first['payload'])
-    last_payload = json.loads(last['payload'])
+    merged_payload = None
+    for row in applied:
+        cur_payload = json.loads(row['payload'])
+        merged_payload = cur_payload if merged_payload is None else _merge_task_payload(merged_payload, cur_payload)
     created = first['occurred_at'] or first_payload.get('occurred_at')
-    last_occ = last['occurred_at'] or last_payload.get('occurred_at')
-    status = last_payload.get('status', 'running')
+    last_occ = last['occurred_at'] or merged_payload.get('occurred_at')
+    status = merged_payload.get('status', 'running')
     finished = last_occ if status in TERMINAL_STATUSES else None
     updated = last['received_at'] or now
+    merged_json = json.dumps(merged_payload, sort_keys=True, ensure_ascii=False)
     c.execute(
         'UPDATE tasks SET status=?, occurred_at=?, payload=?, created_at=?, updated_at=?, finished_at=? WHERE id=?',
-        (status, last_occ, last['payload'], created, updated, finished, tid),
+        (status, last_occ, merged_json, created, updated, finished, tid),
     )
     return True, len(applied), remaining
 
@@ -132,8 +160,10 @@ def report_event(e: Event, who: str):
             c.execute('COMMIT')
             raise HTTPException(409, 'Invalid transition')
         finished_at = occ if e.event_type == 'finished' else t['finished_at']
+        prev_task_payload = json.loads(t['payload'])
+        merged_task_payload = json.dumps(_merge_task_payload(prev_task_payload, d), sort_keys=True, ensure_ascii=False)
         c.execute('UPDATE tasks SET status=?,occurred_at=?,payload=?,updated_at=?,finished_at=? WHERE id=?',
-                  (e.status, occ, payload, now, finished_at, tid))
+                  (e.status, occ, merged_task_payload, now, finished_at, tid))
         c.execute('INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late) VALUES(?,?,?,?,?,?,?,?)',
                   (eid, tid, who, payload, now, occ, 1, 0))
         c.execute('COMMIT')
@@ -152,31 +182,52 @@ def report_event(e: Event, who: str):
 
 def list_events(task_id=None, agent=None, project=None, event_type=None, q=None,
                 from_iso=None, to_iso=None, limit=None, offset=0):
+    clauses = []
+    params = []
+    if task_id:
+        clauses.append('task_id = ?')
+        params.append(task_id)
+    if agent:
+        clauses.append('agent = ?')
+        params.append(agent)
+    if from_iso:
+        clauses.append('occurred_at IS NOT NULL AND occurred_at >= ?')
+        params.append(from_iso)
+    if to_iso:
+        clauses.append('occurred_at IS NOT NULL AND occurred_at <= ?')
+        params.append(to_iso)
+    sql = 'SELECT * FROM events'
+    if clauses:
+        sql += ' WHERE ' + ' AND '.join(clauses)
+    sql += ' ORDER BY received_at DESC'
+    needs_python_filter = bool(project or event_type or q)
+    if not needs_python_filter:
+        if limit is not None:
+            sql += ' LIMIT ?'
+            params.append(int(limit))
+            if offset:
+                sql += ' OFFSET ?'
+                params.append(int(offset))
+        elif offset:
+            sql += ' LIMIT -1 OFFSET ?'
+            params.append(int(offset))
     with connect() as c:
-        rows = c.execute('SELECT * FROM events ORDER BY received_at DESC').fetchall()
+        rows = c.execute(sql, params).fetchall()
     out = []
     for r in rows:
         item = serialize_event_row(r)
-        if task_id and item.get('task_id') != task_id:
-            continue
-        if agent and item.get('agent') != agent:
-            continue
         if project and item.get('project') != project:
             continue
         if event_type and item.get('event_type') != event_type:
             continue
-        occ = str(item.get('occurred_at') or '')
-        if from_iso and (not occ or occ < from_iso):
-            continue
-        if to_iso and (not occ or occ > to_iso):
-            continue
         if not _matches_query(item, q):
             continue
         out.append(item)
-    if offset:
-        out = out[offset:]
-    if limit is not None:
-        out = out[:limit]
+    if needs_python_filter:
+        if offset:
+            out = out[offset:]
+        if limit is not None:
+            out = out[:limit]
     return out
 
 

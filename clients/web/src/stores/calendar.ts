@@ -21,6 +21,7 @@ export const useCalendarStore = defineStore('calendar', () => {
   const gateVisible = ref(false);
   const gateCancellable = ref(false);
   const gateError = ref('');
+  const gateUsername = ref('admin');
   const gateInput = ref('');
 
   // ---------------- 数据 ----------------
@@ -209,6 +210,7 @@ export const useCalendarStore = defineStore('calendar', () => {
   }
 
   async function submitKey() {
+    const username = gateUsername.value.trim() || 'admin';
     const val = gateInput.value.trim();
     if (!val) {
       gateError.value = '请输入管理员密码';
@@ -216,7 +218,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     }
     gateError.value = '';
     try {
-      const result = await api.login('admin', val);
+      const result = await api.login(username, val);
       key.value = result.token;
       localStorage.setItem(KEY_STORAGE, result.token);
       error.value = '';
@@ -497,7 +499,7 @@ export const useCalendarStore = defineStore('calendar', () => {
   return {
     KEY_STORAGE,
     // state
-    key, authRequired, gateVisible, gateCancellable, gateError, gateInput,
+    key, authRequired, gateVisible, gateCancellable, gateError, gateUsername, gateInput,
     events, tasks, loaded, loading, refreshing, error, statusKind, statusText,
     todayKey, selectedDay, year, month, view, selectedTaskId, filters, searchInput, autoRefresh,
     batchMode, selectedEventIds, expandedTaskCards,

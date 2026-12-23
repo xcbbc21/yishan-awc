@@ -8,14 +8,18 @@
 可用 `--agent <名称>` 或环境变量 `YISHAN_AWC_MCP_AGENT` 指定已配置凭据的 Agent。
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import pathlib
-import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
-AGENT_CLI = ROOT / 'agent_cli.py'
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import agent_cli  # noqa: E402
+
 DEFAULT_AGENT = 'ChatGPT'
 # 未显式指定 Agent 时，由 agent_cli 读取 ~/.yishan_awc/config.json（或静态 keys.json）。
 # 显式设置 YISHAN_AWC_MCP_AGENT 或 --agent 时才覆盖。
@@ -29,10 +33,21 @@ INSTRUCTIONS = (
     '1) 开始时调用 yishan_awc_report_started，检查返回 JSON 的 accepted=true 并保存 task_id；'
     '2) 重要进展调用 yishan_awc_report_progress；3) 遇阻调用 yishan_awc_report_blocked；'
     '4) 结束时调用 yishan_awc_report_finished（status 为 completed/failed/cancelled）。'
-    '后续调用必须带同一 task_id。用户说“测试自动上报 / 记录任务 / 上报测试”时，'
-    '必须实际调用工具，不能只口头回答已记录。用户明确要求不记录的内容不上报；'
-    '只传非敏感信息，禁止密码、密钥、令牌、个人隐私。上报失败不要影响主任务。'
+    '后续调用必须带同一 task_id；有明确所属项目或产出链接时，请一并填写 project 与 artifacts。'
+    '用户说“测试自动上报 / 记录任务 / 上报测试”时，必须实际调用工具，不能只口头回答已记录。'
+    '用户明确要求不记录的内容不上报；只传非敏感信息，禁止密码、密钥、令牌、个人隐私。上报失败不要影响主任务。'
 )
+
+_OPTIONAL_COMMON_PROPS = {
+    'project': {'type': 'string', 'description': '可选：任务所属项目名称，便于日历按项目筛选'},
+    'kind': {'type': 'string', 'enum': ['task', 'knowledge'], 'description': '可选：事件类别（默认 task，长期结论可用 knowledge）'},
+    'artifacts': {
+        'type': 'array',
+        'maxItems': 20,
+        'description': '可选：产出物列表（例如文档链接、代码路径等），每项为对象如 {"title":"说明","url":"https://..."}',
+        'items': {'type': 'object'},
+    },
+}
 
 TOOLS = [
     {
@@ -43,6 +58,7 @@ TOOLS = [
             'properties': {
                 'title': {'type': 'string', 'description': '简短标题（不含敏感信息）'},
                 'summary': {'type': 'string', 'description': '简短摘要（不含敏感信息）'},
+                **_OPTIONAL_COMMON_PROPS,
             },
             'required': ['title', 'summary'],
             'additionalProperties': False,
@@ -57,6 +73,7 @@ TOOLS = [
                 'task_id': {'type': 'string', 'description': 'yishan_awc_report_started 返回的 task_id'},
                 'title': {'type': 'string', 'description': '简短标题'},
                 'summary': {'type': 'string', 'description': '进展摘要'},
+                **_OPTIONAL_COMMON_PROPS,
             },
             'required': ['task_id', 'title', 'summary'],
             'additionalProperties': False,
@@ -73,6 +90,7 @@ TOOLS = [
                 'summary': {'type': 'string', 'description': '当前情况摘要'},
                 'blocker': {'type': 'string', 'description': '阻塞原因'},
                 'next_action': {'type': 'string', 'description': '建议的下一步行动'},
+                **_OPTIONAL_COMMON_PROPS,
             },
             'required': ['task_id', 'title', 'summary', 'blocker', 'next_action'],
             'additionalProperties': False,
@@ -89,6 +107,7 @@ TOOLS = [
                 'summary': {'type': 'string', 'description': '完成摘要'},
                 'status': {'type': 'string', 'enum': ['completed', 'failed', 'cancelled'], 'description': '最终状态'},
                 'outcome': {'type': 'string', 'description': '交付结果或结论'},
+                **_OPTIONAL_COMMON_PROPS,
             },
             'required': ['task_id', 'title', 'summary', 'status', 'outcome'],
             'additionalProperties': False,
@@ -98,31 +117,52 @@ TOOLS = [
 
 
 def call_cli(action, args):
-    cmd = [sys.executable, str(AGENT_CLI)]
+    argv = []
     if AGENT:
-        cmd += ['--agent', AGENT]
-    cmd.append(action)
-    for flag in ('task_id', 'title', 'summary', 'status', 'outcome', 'blocker', 'next_action'):
+        argv += ['--agent', AGENT]
+    argv.append(action)
+    for flag in ('task_id', 'title', 'summary', 'project', 'kind', 'status', 'outcome', 'blocker', 'next_action'):
         if flag in args and args[flag] is not None:
-            cmd += ['--' + flag.replace('_', '-'), str(args[flag])]
-    env = os.environ.copy()
-    if AGENT:
-        env['YISHAN_AWC_AGENT'] = AGENT
+            argv += ['--' + flag.replace('_', '-'), str(args[flag])]
+    if args.get('artifacts'):
+        argv += ['--artifacts-json', json.dumps(args['artifacts'], ensure_ascii=False)]
+
+    out_buf = io.StringIO()
+    err_buf = io.StringIO()
+    prev_agent_env = os.environ.get('YISHAN_AWC_AGENT')
+    returncode = 0
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20, env=env)
-    except subprocess.TimeoutExpired:
-        return True, json.dumps({'accepted': False, 'error': '本地上报命令超时'}, ensure_ascii=False)
-    stdout = proc.stdout.strip()
+        if AGENT:
+            os.environ['YISHAN_AWC_AGENT'] = AGENT
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            returncode = agent_cli.main(argv)
+    except SystemExit as exc:
+        returncode = exc.code if isinstance(exc.code, int) else 1
+    except Exception as exc:
+        return True, json.dumps({'accepted': False, 'error': str(exc)[:500]}, ensure_ascii=False)
+    finally:
+        if AGENT:
+            if prev_agent_env is None:
+                os.environ.pop('YISHAN_AWC_AGENT', None)
+            else:
+                os.environ['YISHAN_AWC_AGENT'] = prev_agent_env
+
+    stdout = out_buf.getvalue().strip()
+    stderr = err_buf.getvalue().strip()
     parsed = None
-    if stdout:
-        for line in reversed(stdout.splitlines()):
+    for stream_text in (stdout, stderr):
+        if not stream_text:
+            continue
+        for line in reversed(stream_text.splitlines()):
             try:
                 parsed = json.loads(line)
                 break
             except ValueError:
                 continue
+        if parsed is not None:
+            break
     if parsed is None:
-        parsed = {'accepted': False, 'error': (proc.stderr or stdout or '上报脚本无输出').strip()[:500], 'exit_code': proc.returncode}
+        parsed = {'accepted': False, 'error': (stderr or stdout or '上报脚本无输出').strip()[:500], 'exit_code': returncode}
     failed = not (isinstance(parsed, dict) and parsed.get('accepted') is True)
     if failed and isinstance(parsed, dict) and 'accepted' not in parsed:
         parsed['accepted'] = False
@@ -141,6 +181,13 @@ def validate(action, args):
             return f'缺少必填参数: {key}'
     if action == 'finished' and args['status'] not in ('completed', 'failed', 'cancelled'):
         return 'status 必须为 completed、failed 或 cancelled'
+    if 'kind' in args and args['kind'] is not None and args['kind'] not in ('task', 'knowledge'):
+        return 'kind 必须为 task 或 knowledge'
+    if 'artifacts' in args and args['artifacts'] is not None:
+        if not isinstance(args['artifacts'], list) or not all(isinstance(x, dict) for x in args['artifacts']):
+            return 'artifacts 必须为对象数组'
+        if len(args['artifacts']) > 20:
+            return 'artifacts 最多支持 20 项'
     return None
 
 

@@ -13,6 +13,7 @@ from .config import auth_required
 from .db import connect
 
 PBKDF2_ITERATIONS = 200_000
+LAST_SEEN_THROTTLE_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -102,8 +103,8 @@ def verify_login(username, password):
             'SELECT username, password_hash, role, is_active FROM users WHERE username=?', (username,)
         ).fetchone()
     if not row or not row['is_active']:
-        # 即使未命中/已停用也做一次哈希计算，避免通过响应时间区分。
-        hash_password(password, iterations=1000)
+        # 即使未命中/已停用也做等迭代次数的哈希计算，避免通过响应时间枚举用户名。
+        hash_password(password, iterations=PBKDF2_ITERATIONS)
         return None
     if not verify_password(password, row['password_hash']):
         return None
@@ -124,20 +125,49 @@ def create_session(username, ttl_days=None):
     return token, _iso(expires)
 
 
+def _should_touch_last_seen(last_seen_iso, now_dt):
+    if not last_seen_iso:
+        return True
+    try:
+        prev = datetime.fromisoformat(str(last_seen_iso))
+        if prev.tzinfo is None:
+            prev = prev.replace(tzinfo=timezone.utc)
+        return (now_dt - prev).total_seconds() >= LAST_SEEN_THROTTLE_SECONDS
+    except (ValueError, TypeError):
+        return True
+
+
+def client_ip(request) -> str:
+    """提取客户端真实 IP：在可信反向代理环境下优先读取 X-Real-IP / X-Forwarded-For。"""
+    if config.trust_proxy_headers() and request is not None:
+        real_ip = (request.headers.get('x-real-ip') or '').strip()
+        if real_ip:
+            return real_ip
+        forwarded = (request.headers.get('x-forwarded-for') or '').strip()
+        if forwarded:
+            first = forwarded.split(',')[0].strip()
+            if first:
+                return first
+    return request.client.host if (request is not None and request.client) else 'unknown'
+
+
 def session_info(token):
     if not token:
         return None
-    now_iso = _iso(_now())
+    now_dt = _now()
+    now_iso = _iso(now_dt)
     with connect() as c:
         row = c.execute(
-            'SELECT s.username AS username, s.expires_at AS expires_at, u.role AS role, u.is_active AS is_active '
+            'SELECT s.username AS username, s.expires_at AS expires_at, s.last_seen_at AS last_seen_at, '
+            'u.role AS role, u.is_active AS is_active '
             'FROM sessions s JOIN users u ON u.username = s.username '
             'WHERE s.token_hash=? AND s.expires_at > ?',
             (hash_token(token), now_iso),
         ).fetchone()
         if not row or not row['is_active']:
             return None
-        c.execute('UPDATE sessions SET last_seen_at=? WHERE token_hash=?', (now_iso, hash_token(token)))
+        if _should_touch_last_seen(row['last_seen_at'], now_dt):
+            c.execute('UPDATE sessions SET last_seen_at=? WHERE token_hash=?', (now_iso, hash_token(token)))
     return dict(row)
 
 
@@ -169,6 +199,7 @@ def _static_principal(token):
 def _agent_principal(token):
     """按 sha256(token) 查询 agents 白名单。"""
     digest = hash_token(token)
+    now_dt = _now()
     with connect() as c:
         row = c.execute('SELECT * FROM agents WHERE secret_hash=?', (digest,)).fetchone()
         if not row:
@@ -178,7 +209,8 @@ def _agent_principal(token):
             if status == 'pending':
                 raise HTTPException(403, 'Agent pending approval')
             raise HTTPException(403, 'Agent not in allowlist')
-        c.execute('UPDATE agents SET last_seen_at=? WHERE agent_id=?', (_iso(_now()), row['agent_id']))
+        if _should_touch_last_seen(row['last_seen_at'], now_dt):
+            c.execute('UPDATE agents SET last_seen_at=? WHERE agent_id=?', (_iso(now_dt), row['agent_id']))
         return Principal(name=row['agent_name'], role='agent', auth_type='agent', agent_id=row['agent_id'])
 
 

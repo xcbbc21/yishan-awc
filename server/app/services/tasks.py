@@ -24,29 +24,50 @@ def _matches_query(item, q):
 
 
 def list_tasks(agent=None, project=None, status=None, q=None, from_iso=None, to_iso=None, limit=None, offset=0):
+    clauses = []
+    params = []
+    if agent:
+        clauses.append('agent = ?')
+        params.append(agent)
+    if status:
+        clauses.append('status = ?')
+        params.append(status)
+    if from_iso:
+        clauses.append('occurred_at >= ?')
+        params.append(from_iso)
+    if to_iso:
+        clauses.append('occurred_at <= ?')
+        params.append(to_iso)
+    sql = 'SELECT * FROM tasks'
+    if clauses:
+        sql += ' WHERE ' + ' AND '.join(clauses)
+    sql += ' ORDER BY occurred_at DESC'
+    needs_python_filter = bool(project or q)
+    if not needs_python_filter:
+        if limit is not None:
+            sql += ' LIMIT ?'
+            params.append(int(limit))
+            if offset:
+                sql += ' OFFSET ?'
+                params.append(int(offset))
+        elif offset:
+            sql += ' LIMIT -1 OFFSET ?'
+            params.append(int(offset))
     with connect() as c:
-        rows = c.execute('SELECT * FROM tasks ORDER BY occurred_at DESC').fetchall()
+        rows = c.execute(sql, params).fetchall()
     out = []
     for r in rows:
         item = serialize_task_row(r)
-        if agent and item.get('agent') != agent:
-            continue
         if project and item.get('project') != project:
-            continue
-        if status and item.get('status') != status:
-            continue
-        occ = str(item.get('occurred_at') or '')
-        if from_iso and (not occ or occ < from_iso):
-            continue
-        if to_iso and (not occ or occ > to_iso):
             continue
         if not _matches_query(item, q):
             continue
         out.append(item)
-    if offset:
-        out = out[offset:]
-    if limit is not None:
-        out = out[:limit]
+    if needs_python_filter:
+        if offset:
+            out = out[offset:]
+        if limit is not None:
+            out = out[:limit]
     return out
 
 

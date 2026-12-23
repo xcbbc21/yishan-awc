@@ -27,6 +27,16 @@ onMounted(() => {
           <p id="gate-desc" class="gate-desc">登录后保存可撤销的会话 Token，默认 30 天有效</p>
         </div>
       </div>
+      <label class="sr-only" for="gate-username">管理员账号</label>
+      <input
+        id="gate-username"
+        v-model="store.gateUsername"
+        type="text"
+        placeholder="管理员账号（默认 admin / superadmin）"
+        autocomplete="username"
+        style="margin-bottom: 10px;"
+        @keydown.enter="inputEl?.focus()"
+      >
       <label class="sr-only" for="gate-input">管理员密码</label>
       <input
         id="gate-input"
@@ -34,7 +44,7 @@ onMounted(() => {
         v-model="store.gateInput"
         type="password"
         placeholder="请输入管理员密码"
-        autocomplete="off"
+        autocomplete="current-password"
         aria-describedby="gate-desc"
         :aria-invalid="store.gateError ? 'true' : 'false'"
         @keydown.enter="store.submitKey()"
@@ -44,7 +54,7 @@ onMounted(() => {
         <button v-if="store.gateCancellable" id="gate-cancel" type="button" class="btn" @click="store.hideGate()">取消</button>
         <button id="gate-submit" type="button" class="btn primary" @click="store.submitKey()">登录</button>
       </div>
-      <p class="gate-tip">密码由服务端环境变量 <code>YISHAN_AWC_ADMIN_PASSWORD</code> 初始化</p>
+      <p class="gate-tip">支持 <code>admin</code>、<code>superadmin</code> 或已创建的管理员账号登录</p>
     </div>
   </div>
 </template>

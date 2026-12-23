@@ -27,6 +27,21 @@ def cors_origins():
     raw = os.getenv('YISHAN_AWC_CORS_ORIGINS', '')
     return [origin.strip() for origin in raw.split(',') if origin.strip()]
 
+
+def trust_proxy_headers():
+    """是否信任反向代理转发的 X-Real-IP / X-Forwarded-For（云端 Caddy/Nginx 反代时设为 1）。"""
+    return os.getenv('YISHAN_AWC_TRUST_PROXY', '0').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def expose_docs():
+    """是否对外暴露 /docs 与 /openapi.json：本地默认开启，云端开启认证后默认关闭，可通过 YISHAN_AWC_EXPOSE_DOCS 显式覆写。"""
+    raw = os.getenv('YISHAN_AWC_EXPOSE_DOCS', '').strip().lower()
+    if raw in ('1', 'true', 'yes', 'on'):
+        return True
+    if raw in ('0', 'false', 'no', 'off'):
+        return False
+    return not auth_required()
+
 def admin_password():
     """首次启动时用于初始化 admin 用户的明文密码（仅从环境或本地凭据文件读取，不入库、不进 Git）。"""
     return os.getenv('YISHAN_AWC_ADMIN_PASSWORD', '')

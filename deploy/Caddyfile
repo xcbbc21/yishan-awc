@@ -5,18 +5,14 @@
     encode zstd gzip
 
     handle /api/* {
-        reverse_proxy api:8765
+        reverse_proxy api:8765 {
+            header_up X-Real-IP {remote_host}
+        }
     }
     handle /health {
         reverse_proxy api:8765
     }
     handle /agent-onboarding.md {
-        reverse_proxy api:8765
-    }
-    handle /docs* {
-        reverse_proxy api:8765
-    }
-    handle /openapi.json {
         reverse_proxy api:8765
     }
     handle {

@@ -13,6 +13,7 @@ services:
       YISHAN_AWC_PORT: "8765"
       YISHAN_AWC_DB: /data/data.sqlite3
       YISHAN_AWC_REQUIRE_AUTH: "1"
+      YISHAN_AWC_TRUST_PROXY: "1"
       YISHAN_AWC_PUBLIC_URL: ${YISHAN_AWC_PUBLIC_URL:-}
       YISHAN_AWC_ADMIN_PASSWORD: ${YISHAN_AWC_ADMIN_PASSWORD:?请在 deploy/.env 设置 YISHAN_AWC_ADMIN_PASSWORD}
       YISHAN_AWC_SESSION_DAYS: ${YISHAN_AWC_SESSION_DAYS:-30}
@@ -24,8 +25,8 @@ services:
       YISHAN_AWC_ENROLL_WINDOW_SECONDS: ${YISHAN_AWC_ENROLL_WINDOW_SECONDS:-600}
     volumes:
       - yishan_awc-data:/data
-      # 6 个 Agent 的静态上报密钥文件；只在服务器上保存，不进 Git
-      - ../keys.json:/app/keys.json:ro
+      # 可选：如需兼容旧版静态密钥文件，在宿主机创建 keys.json 后取消下行注释
+      # - ../keys.json:/app/keys.json:ro
     expose:
       - "8765"
 

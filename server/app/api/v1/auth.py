@@ -19,7 +19,7 @@ def reset_login_limiter():
 
 
 def _client_key(request, username):
-    host = request.client.host if request.client else 'unknown'
+    host = security.client_ip(request)
     return f'{host}|{username}'
 
 
