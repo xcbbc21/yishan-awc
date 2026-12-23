@@ -86,7 +86,7 @@ def render_agent_guide(base_url: str) -> str:
 
 ## 3. Agent 接入命令模板
 
-先把 `AGENT_NAME` 换成你自己的 Agent 名称（例如 `Codex`、`ChatGPT`、`Gemini`、`Antigravity`、`WorkBuddy`、`豆包`），`INSTANCE_LABEL` 换成设备或实例标签，然后运行（`--wait` 会等待管理员审批，最长默认 300 秒）：
+如本机尚未获取客户端脚本，请先克隆或同步本项目仓库，并在项目根目录执行以下命令。先把 `AGENT_NAME` 换成你自己的 Agent 名称（例如 `Codex`、`ChatGPT`、`Gemini`、`Antigravity`、`WorkBuddy`、`豆包`），`INSTANCE_LABEL` 换成设备或实例标签，然后运行（`--wait` 会等待管理员审批，最长默认 300 秒）：
 
 ```bash
 {onboard_cmd}
@@ -126,7 +126,7 @@ python3 agent_cli.py show-config
 
 1. `scripts/onboard.py --verify` 返回成功且凭据状态为 `approved`；
 2. `agent_cli.py verify` 返回服务可达；
-3. 成功上报一条 `started` 测试事件，并在看板或 `GET {base}/api/v1/tasks` 看到该任务；
+3. 成功上报一条 `started` 测试事件，登录后在看板查看，或携带认证头请求 `GET {base}/api/v1/tasks` 看到该任务；
 4. 管理员可以在管理端吊销该 Agent，验证后续上报返回 403。
 """
     else:
@@ -134,17 +134,17 @@ python3 agent_cli.py show-config
         onboard_cmd = (
             f'python3 scripts/onboard.py --mode local --port {port} --agent <AGENT_NAME> --yes --json'
         )
-        auth_section = """## 2. 认证与登录方式
+        auth_section = f"""## 2. 认证与登录方式
 
 - 本实例是本地部署，**免认证**：网页客户端与本地 Agent 均可直接访问 `127.0.0.1` 上的服务，不需要密码或 Token。
 - 不要把这个免认证服务暴露到公网；如需公网访问，请重新按云端方式部署并开启认证。
 
 ## 3. Agent 接入命令模板
 
-把 `AGENT_NAME` 换成你自己的 Agent 名称（例如 `Codex`、`ChatGPT`、`Gemini`、`Antigravity`、`WorkBuddy`、`豆包`），然后运行：
+在项目根目录，把 `AGENT_NAME` 换成你自己的 Agent 名称（例如 `Codex`、`ChatGPT`、`Gemini`、`Antigravity`、`WorkBuddy`、`豆包`），然后运行：
 
 ```bash
-""" + onboard_cmd + """
+{onboard_cmd}
 ```
 
 完成后自检：

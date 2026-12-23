@@ -445,7 +445,7 @@ def build_payload(args):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description='Yishan_AWC · 本地上报 CLI')
-    parser.add_argument('event', choices=['started', 'progress', 'blocked', 'finished', 'replay'])
+    parser.add_argument('event', choices=['started', 'progress', 'blocked', 'finished', 'replay', 'verify', 'show-config'])
     parser.add_argument('--agent', help='可选：Agent 名称（默认取 YISHAN_AWC_AGENT 或 Codex），对应 keys.json 中独立凭据')
     parser.add_argument('--task-id', type=uuid.UUID)
     parser.add_argument('--event-id', type=uuid.UUID, help='可选：固定 event_id，便于调用方自行幂等重试')
@@ -472,7 +472,7 @@ def parse_args(argv):
             parser.error('--artifacts-json accepts at most 20 items')
         args.artifacts = parsed_arts
 
-    if args.event == 'replay':
+    if args.event in ('replay', 'verify', 'show-config'):
         return args
     if not args.title:
         parser.error('--title is required')
@@ -593,11 +593,11 @@ def cmd_show_config():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
-    if argv and argv[0] == 'verify':
-        return cmd_verify()
-    if argv and argv[0] == 'show-config':
-        return cmd_show_config()
     args = parse_args(argv)
+    if args.event == 'verify':
+        return cmd_verify()
+    if args.event == 'show-config':
+        return cmd_show_config()
     try:
         endpoint, outbox_dir, config_agent, cfg, cfg_path = resolve_config()
     except ValueError:
