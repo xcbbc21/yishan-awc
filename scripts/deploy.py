@@ -734,7 +734,8 @@ def deploy_remote(args, json_mode=False):
         if sudo_test.returncode != 0:
             raise DeployError('远端账号不是 root，且无法免密使用 sudo；请改用 root 或配置免密 sudo')
 
-    py_res = run(ssh_base + ['python3', '-c', 'import sys; print(sys.version_info[:2])'], capture=True, check=False)
+    py_check_cmd = shlex.join(['python3', '-c', 'import sys; print(sys.version_info[:2])'])
+    py_res = run(ssh_base + [py_check_cmd], capture=True, check=False)
     if py_res.returncode != 0:
         raise DeployError('远端未找到 python3，请先安装 Python 3.11+')
 
