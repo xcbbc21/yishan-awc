@@ -154,8 +154,6 @@ button:disabled { cursor: not-allowed; }
 }
 .agent-mark { color: var(--agent); background: color-mix(in srgb, var(--agent) 11%, white); }
 .agent-mark svg { width: 74%; height: 74%; }
-.project-select { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; margin-top: 14px; padding: 0 10px; gap: 6px; }
-.project-select select { min-width: 0; flex: 1; background: white; font: inherit; padding: 8px 0; border: none; color: var(--text-2); }
 .status-chips .stat-dot { margin: 0 7px; width: 9px; height: 9px; }
 .sidebar .open-heading { font-size: 14px; color: var(--text); border-top: 1px solid var(--line); padding-top: 19px; }
 #open-count { font-size: 12px; font-weight: 500; color: var(--primary); background: var(--primary-soft); padding: 0 6px; border-radius: 5px; }
@@ -186,7 +184,7 @@ button:disabled { cursor: not-allowed; }
 .calendar-sheet, .activity { background: white; border: 1px solid var(--line); border-radius: 15px; box-shadow: var(--shadow-sm); }
 .calendar-sheet { display: flex; flex-direction: column; flex: 1; overflow: hidden; container-type: inline-size; }
 .stats-line { padding: 14px 18px; flex-wrap: wrap; gap: 6px 20px; border-bottom: 1px solid var(--line); }
-.stat-pill { gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.stat-pill { gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; min-height: 26px; }
 .stat-pill svg { color: var(--primary); }
 .stat-pill b { font-size: 16px; color: var(--text); font-weight: 650; }
 .stat-status { border-radius: 6px; padding: 2px 4px; }

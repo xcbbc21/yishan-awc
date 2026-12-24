@@ -442,7 +442,15 @@ def deploy_cloud_docker(args, install_dir, public_url, host, json_mode=False):
 
 def _nginx_config(install_dir, host, port, api_port, scheme, tls_cert=None, tls_key=None):
     root = (pathlib.Path(install_dir) / 'clients' / 'web' / 'dist').as_posix()
+    gzip_block = """    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types application/json application/javascript text/css image/svg+xml text/plain;"""
     proxy = f"""        proxy_pass http://127.0.0.1:{api_port};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -463,6 +471,7 @@ def _nginx_config(install_dir, host, port, api_port, scheme, tls_cert=None, tls_
     root {root};
     index index.html;
     client_max_body_size 4m;
+{gzip_block}
 {locations}
 }}
 
@@ -478,6 +487,7 @@ server {{
     root {root};
     index index.html;
     client_max_body_size 4m;
+{gzip_block}
 {locations}
 }}
 """

@@ -7,6 +7,7 @@ import sqlite3
 
 from . import config
 from .config import TERMINAL_STATUSES
+from .services.indexing import extract_event_index_fields, extract_task_index_fields
 
 
 def _migration_1_baseline(c):
@@ -122,12 +123,87 @@ def _migration_5_agents_and_roles(c):
     c.execute('CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash)')
 
 
+def _migration_6_perf_indexes_and_search(c):
+    """性能索引、结构化筛选列、上海时区日期键与轻量数据版本号表。"""
+    c.execute('''CREATE TABLE IF NOT EXISTS meta(
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    )''')
+    c.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('data_rev', '1')")
+
+    tcols = {r['name'] for r in c.execute('PRAGMA table_info(tasks)')}
+    for col, ddl in (
+        ('project', 'TEXT'),
+        ('kind', "TEXT NOT NULL DEFAULT 'task'"),
+        ('title', "TEXT NOT NULL DEFAULT ''"),
+        ('search_text', "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if col not in tcols:
+            c.execute(f'ALTER TABLE tasks ADD COLUMN {col} {ddl}')
+
+    ecols = {r['name'] for r in c.execute('PRAGMA table_info(events)')}
+    for col, ddl in (
+        ('project', 'TEXT'),
+        ('event_type', 'TEXT'),
+        ('status', 'TEXT'),
+        ('occurred_day', 'TEXT'),
+        ('occurred_hour', 'INTEGER'),
+        ('search_text', "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if col not in ecols:
+            c.execute(f'ALTER TABLE events ADD COLUMN {col} {ddl}')
+
+    # 从既有 payload JSON 一次性回填结构化列
+    task_updates = []
+    for r in c.execute('SELECT id, agent, payload FROM tasks').fetchall():
+        try:
+            d = json.loads(r['payload'])
+        except (ValueError, TypeError):
+            d = {}
+        project, kind, title, search_text = extract_task_index_fields(d, r['agent'])
+        task_updates.append((project, kind, title, search_text, r['id']))
+    if task_updates:
+        c.executemany(
+            'UPDATE tasks SET project=?, kind=?, title=?, search_text=? WHERE id=?',
+            task_updates,
+        )
+
+    event_updates = []
+    for r in c.execute('SELECT id, agent, occurred_at, payload FROM events').fetchall():
+        try:
+            d = json.loads(r['payload'])
+        except (ValueError, TypeError):
+            d = {}
+        project, event_type, status, day, hour, search_text = extract_event_index_fields(
+            d, r['agent'], r['occurred_at'],
+        )
+        event_updates.append((project, event_type, status, day, hour, search_text, r['id']))
+    if event_updates:
+        c.executemany(
+            'UPDATE events SET project=?, event_type=?, status=?, occurred_day=?, occurred_hour=?, search_text=? WHERE id=?',
+            event_updates,
+        )
+
+    # 高频查询与按时间窗口聚合所需索引
+    c.execute('CREATE INDEX IF NOT EXISTS idx_tasks_occurred ON tasks(occurred_at DESC)')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_tasks_status_occurred ON tasks(status, occurred_at DESC)')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_tasks_agent_occurred ON tasks(agent, occurred_at DESC)')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_tasks_project_occurred ON tasks(project, occurred_at DESC)')
+
+    c.execute('CREATE INDEX IF NOT EXISTS idx_events_task_time ON events(task_id, occurred_at ASC, received_at ASC)')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_events_day_occurred ON events(occurred_day, occurred_at ASC)')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_events_agent_day ON events(agent, occurred_day)')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_events_project_day ON events(project, occurred_day)')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_events_type_received ON events(event_type, received_at DESC)')
+
+
 MIGRATIONS = [
     (1, 'baseline schema', _migration_1_baseline),
     (2, 'task timing columns, event apply flags, audit_log', _migration_2_timing_and_audit),
     (3, 'event time indexes', _migration_3_event_occurred_index),
     (4, 'users and sessions for login auth', _migration_4_auth),
     (5, 'user roles and agent whitelist enrollment', _migration_5_agents_and_roles),
+    (6, 'performance indexes, structured columns, shanghai day key, data revision', _migration_6_perf_indexes_and_search),
 ]
 
 
@@ -146,6 +222,8 @@ def migrate(db_path=None):
     c.row_factory = sqlite3.Row
     try:
         c.execute('PRAGMA busy_timeout=15000')
+        if target != ':memory:':
+            c.execute('PRAGMA journal_mode=WAL')
         c.execute('BEGIN IMMEDIATE')
         version = c.execute('PRAGMA user_version').fetchone()[0]
         for num, _name, fn in MIGRATIONS:

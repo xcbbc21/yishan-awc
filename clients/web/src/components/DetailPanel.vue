@@ -20,7 +20,7 @@ const detailTitle = computed(() => {
 
 const detailSubtitle = computed(() => {
   if (store.detailMode === 'task') return '任务摘要与完整时间线';
-  if (store.detailMode === 'search') return '全部日期 · ' + store.searchList.length + ' 项任务';
+  if (store.detailMode === 'search') return '全部日期 · ' + store.searchTotal + ' 项任务';
   if (store.detailMode === 'loading') return '加载中…';
   const s = store.detailDaySummary;
   return s.taskCount + ' 项任务 · ' + s.eventCount + ' 条事件';

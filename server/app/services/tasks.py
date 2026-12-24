@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
-from ..db import connect
+from ..db import bump_data_revision, connect
 from .audit import record_audit
 from .events import serialize_event_row
 
@@ -15,20 +15,15 @@ def serialize_task_row(r):
     return item
 
 
-def _matches_query(item, q):
-    if not q:
-        return True
-    needle = q.casefold()
-    fields = ('title', 'summary', 'outcome', 'blocker', 'next_action')
-    return any(needle in str(item.get(f) or '').casefold() for f in fields)
-
-
 def list_tasks(agent=None, project=None, status=None, q=None, from_iso=None, to_iso=None, limit=None, offset=0):
     clauses = []
     params = []
     if agent:
         clauses.append('agent = ?')
         params.append(agent)
+    if project:
+        clauses.append('project = ?')
+        params.append(project)
     if status:
         clauses.append('status = ?')
         params.append(status)
@@ -38,48 +33,37 @@ def list_tasks(agent=None, project=None, status=None, q=None, from_iso=None, to_
     if to_iso:
         clauses.append('occurred_at <= ?')
         params.append(to_iso)
-    sql = 'SELECT * FROM tasks'
+    if q and q.strip():
+        clauses.append('INSTR(search_text, ?) > 0')
+        params.append(q.strip().casefold())
+    sql = 'SELECT agent, created_at, updated_at, finished_at, payload FROM tasks'
     if clauses:
         sql += ' WHERE ' + ' AND '.join(clauses)
     sql += ' ORDER BY occurred_at DESC'
-    needs_python_filter = bool(project or q)
-    if not needs_python_filter:
-        if limit is not None:
-            sql += ' LIMIT ?'
-            params.append(int(limit))
-            if offset:
-                sql += ' OFFSET ?'
-                params.append(int(offset))
-        elif offset:
-            sql += ' LIMIT -1 OFFSET ?'
+    if limit is not None:
+        sql += ' LIMIT ?'
+        params.append(int(limit))
+        if offset:
+            sql += ' OFFSET ?'
             params.append(int(offset))
+    elif offset:
+        sql += ' LIMIT -1 OFFSET ?'
+        params.append(int(offset))
     with connect() as c:
         rows = c.execute(sql, params).fetchall()
-    out = []
-    for r in rows:
-        item = serialize_task_row(r)
-        if project and item.get('project') != project:
-            continue
-        if not _matches_query(item, q):
-            continue
-        out.append(item)
-    if needs_python_filter:
-        if offset:
-            out = out[offset:]
-        if limit is not None:
-            out = out[:limit]
-    return out
+    return [serialize_task_row(r) for r in rows]
 
 
 def get_task(task_id):
     """返回单个任务快照及完整事件时间轴（含迟到事件）。"""
     tid = str(task_id)
     with connect() as c:
-        row = c.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()
+        row = c.execute('SELECT agent, created_at, updated_at, finished_at, payload FROM tasks WHERE id=?', (tid,)).fetchone()
         if not row:
             raise HTTPException(404, 'Task not found')
         event_rows = c.execute(
-            'SELECT * FROM events WHERE task_id=? ORDER BY occurred_at ASC, received_at ASC, rowid ASC',
+            'SELECT agent, received_at, applied, late, payload FROM events '
+            'WHERE task_id=? ORDER BY occurred_at ASC, received_at ASC, rowid ASC',
             (tid,),
         ).fetchall()
     item = serialize_task_row(row)
@@ -103,6 +87,7 @@ def delete_task(task_id, who):
         c.execute('DELETE FROM tasks WHERE id=?', (tid,))
         record_audit(c, tid, who, None, 'task', 'task_deleted',
                      f'manual task deletion; deleted_events={count}', row['payload'], now)
+        bump_data_revision(c)
         c.execute('COMMIT')
         return {'deleted': True, 'task_id': tid, 'deleted_events': count}
     except HTTPException:

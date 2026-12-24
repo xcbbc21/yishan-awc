@@ -30,7 +30,8 @@ function deleteLabel(e: WorkEvent) {
 </script>
 
 <template>
-  <div v-if="!task && !taskEvents.length" class="empty">任务不存在或已被移除</div>
+  <div v-if="store.selectedTaskLoading && !task && !taskEvents.length" class="loading-line">正在加载任务详情…</div>
+  <div v-else-if="!task && !taskEvents.length" class="empty">任务不存在或已被移除</div>
   <template v-else>
     <div class="card snapshot">
       <div class="task-byline">

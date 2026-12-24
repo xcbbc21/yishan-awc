@@ -105,6 +105,64 @@ export interface SearchResultItem {
   latestEvent: WorkEvent;
 }
 
+export interface CalendarOverviewResponse {
+  total_tasks: number;
+  total_events: number;
+  agents: Array<[string, number]>;
+  projects: Array<[string, number]>;
+  status_totals: Record<TaskStatus, number>;
+  open_tasks: TaskItem[];
+}
+
+export interface CalendarWindowPreview {
+  task_id: string;
+  title: string;
+  latest_status: TaskStatus;
+  occurred_at: string;
+}
+
+export interface CalendarWindowDay {
+  task_count: number;
+  event_count: number;
+  status_counts: Record<TaskStatus, number>;
+  previews?: CalendarWindowPreview[];
+}
+
+export interface CalendarWindowResponse {
+  from: string;
+  to: string;
+  scope_from: string;
+  scope_to: string;
+  days: Record<string, CalendarWindowDay>;
+  scope_stats: {
+    task_count: number;
+    event_count: number;
+    current_status_counts: Record<TaskStatus, number>;
+  };
+}
+
+export interface CalendarDayResponse {
+  date: string;
+  events: WorkEvent[];
+  tasks: TaskItem[];
+  task_event_counts: Record<string, number>;
+}
+
+export interface CalendarSearchItem {
+  task_id: string;
+  task: TaskItem | null;
+  matched_event_count: number;
+  latest_event: WorkEvent;
+}
+
+export interface CalendarSearchResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  items: CalendarSearchItem[];
+}
+
 export type AgentStatus = 'pending' | 'approved' | 'rejected' | 'revoked';
 
 export interface AgentRecord {

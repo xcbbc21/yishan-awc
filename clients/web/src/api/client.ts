@@ -1,7 +1,11 @@
 // Yishan_AWC · Web 客户端 API 封装
 // 请求体类型由 contracts/openapi.json 生成（src/api/schema.d.ts），服务端与客户端只通过这套 HTTP 契约交互。
 import type { components } from './schema';
-import type { AdminRole, AdminUserItem, AgentRecord, AgentStatus, AuthMeResult, TaskItem, WorkEvent } from '../types';
+import type {
+  AdminRole, AdminUserItem, AgentRecord, AgentStatus, AuthMeResult,
+  CalendarDayResponse, CalendarOverviewResponse, CalendarSearchResponse, CalendarWindowResponse,
+  TaskItem, TaskStatus, WorkEvent,
+} from '../types';
 
 export type EventInput = components['schemas']['Event'];
 export type BatchDeleteInput = components['schemas']['BatchDeleteEvents'];
@@ -47,6 +51,18 @@ export interface LoginResult {
   name: string;
 }
 
+export interface ConditionalResult<T> {
+  data: T;
+  notModified: boolean;
+}
+
+export interface CalendarFilterParams {
+  agent?: string;
+  project?: string;
+  status?: TaskStatus | 'all';
+  q?: string;
+}
+
 export class ApiError extends Error {
   status: number;
   auth: boolean;
@@ -61,6 +77,13 @@ export class ApiError extends Error {
 const rawBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '';
 let apiBase = rawBase.replace(/\/+$/, '');
 
+const ETAG_CACHE_MAX = 128;
+const etagCache = new Map<string, { etag: string; data: unknown }>();
+
+export function clearApiCache(): void {
+  etagCache.clear();
+}
+
 export function setApiBase(base: string): void {
   apiBase = (base || '').replace(/\/+$/, '');
 }
@@ -71,11 +94,48 @@ function apiUrl(path: string): string {
   return apiBase ? apiBase + path : path;
 }
 
+function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '') continue;
+    sp.set(k, String(v));
+  }
+  const s = sp.toString();
+  return s ? '?' + s : '';
+}
+
+function filterQueryFields(params?: CalendarFilterParams): Record<string, string | undefined> {
+  if (!params) return {};
+  return {
+    agent: params.agent && params.agent !== 'all' ? params.agent : undefined,
+    project: params.project && params.project !== 'all' ? params.project : undefined,
+    status: params.status && params.status !== 'all' ? params.status : undefined,
+    q: params.q?.trim() || undefined,
+  };
+}
+
 interface RequestOptions {
   method?: string;
   token?: string;
   body?: unknown;
   prefix?: string;
+}
+
+async function handleErrorResponse(res: Response, opts: RequestOptions): Promise<never> {
+  if (res.status === 401) throw new ApiError('管理员密钥无效（401）', 401, true);
+  if (res.status === 403) throw new ApiError('需要管理员权限（403）', 403, true);
+  let detail = '';
+  try {
+    const data = await res.json();
+    if (data && data.detail) detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+  } catch {
+    // ignore non-JSON error body
+  }
+  if (opts.method === 'DELETE' && res.status === 404) detail = '记录不存在或已被删除';
+  const msg = opts.prefix
+    ? (detail ? `${opts.prefix}${detail}` : `${opts.prefix}HTTP ${res.status}`)
+    : `请求失败 HTTP ${res.status}`;
+  throw new ApiError(msg, res.status, false);
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -93,26 +153,45 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   } catch (err) {
     throw new ApiError(err instanceof Error ? err.message : '网络错误', 0, false);
   }
-  if (res.status === 401) throw new ApiError('管理员密钥无效（401）', 401, true);
-  if (res.status === 403) throw new ApiError('需要管理员权限（403）', 403, true);
-  if (!res.ok) {
-    let detail = '';
-    try {
-      const data = await res.json();
-      if (data && data.detail) detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
-    } catch {
-      // ignore non-JSON error body
-    }
-    if (opts.method === 'DELETE' && res.status === 404) detail = '记录不存在或已被删除';
-    const msg = opts.prefix
-      ? (detail ? `${opts.prefix}${detail}` : `${opts.prefix}HTTP ${res.status}`)
-      : `请求失败 HTTP ${res.status}`;
-    throw new ApiError(msg, res.status, false);
-  }
+  if (!res.ok) await handleErrorResponse(res, opts);
   return res.json() as Promise<T>;
 }
 
+async function requestConditional<T>(path: string, opts: { token?: string; bypassCache?: boolean } = {}): Promise<ConditionalResult<T>> {
+  const url = apiUrl(path);
+  const cacheKey = `${url}|${opts.token ? opts.token.slice(-12) : ''}`;
+  const cached = opts.bypassCache ? undefined : etagCache.get(cacheKey);
+  const headers: Record<string, string> = {};
+  if (opts.token) headers.Authorization = 'Bearer ' + opts.token;
+  if (cached?.etag) headers['If-None-Match'] = cached.etag;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+    });
+  } catch (err) {
+    throw new ApiError(err instanceof Error ? err.message : '网络错误', 0, false);
+  }
+  if (res.status === 304 && cached) {
+    return { data: cached.data as T, notModified: true };
+  }
+  if (!res.ok) await handleErrorResponse(res, opts);
+  const data = (await res.json()) as T;
+  const etag = res.headers.get('etag');
+  if (etag) {
+    if (etagCache.size >= ETAG_CACHE_MAX) {
+      const oldest = etagCache.keys().next().value;
+      if (oldest !== undefined) etagCache.delete(oldest);
+    }
+    etagCache.set(cacheKey, { etag, data });
+  }
+  return { data, notModified: false };
+}
+
 export const api = {
+  clearCache: clearApiCache,
   health(): Promise<HealthInfo> {
     return request<HealthInfo>('/health');
   },
@@ -145,6 +224,52 @@ export const api = {
   },
   listTasks(token: string): Promise<TaskItem[]> {
     return request<TaskItem[]>('/api/v1/tasks', { token });
+  },
+  getTask(token: string, taskId: string, bypassCache = false): Promise<ConditionalResult<TaskItem>> {
+    return requestConditional<TaskItem>('/api/v1/tasks/' + encodeURIComponent(taskId), { token, bypassCache });
+  },
+  calendarOverview(token: string, params?: CalendarFilterParams, bypassCache = false): Promise<ConditionalResult<CalendarOverviewResponse>> {
+    const qs = buildQuery(filterQueryFields(params));
+    return requestConditional<CalendarOverviewResponse>(`/api/v1/calendar/overview${qs}`, { token, bypassCache });
+  },
+  calendarWindow(
+    token: string,
+    params: CalendarFilterParams & { from: string; to: string; scope_from?: string; scope_to?: string; include_previews?: boolean },
+    bypassCache = false,
+  ): Promise<ConditionalResult<CalendarWindowResponse>> {
+    const qs = buildQuery({
+      from: params.from,
+      to: params.to,
+      scope_from: params.scope_from,
+      scope_to: params.scope_to,
+      include_previews: params.include_previews ? 'true' : undefined,
+      ...filterQueryFields(params),
+    });
+    return requestConditional<CalendarWindowResponse>(`/api/v1/calendar/window${qs}`, { token, bypassCache });
+  },
+  calendarDay(
+    token: string,
+    params: CalendarFilterParams & { date: string },
+    bypassCache = false,
+  ): Promise<ConditionalResult<CalendarDayResponse>> {
+    const qs = buildQuery({
+      date: params.date,
+      ...filterQueryFields(params),
+    });
+    return requestConditional<CalendarDayResponse>(`/api/v1/calendar/day${qs}`, { token, bypassCache });
+  },
+  calendarSearch(
+    token: string,
+    params: CalendarFilterParams & { q: string; limit?: number; offset?: number },
+    bypassCache = false,
+  ): Promise<ConditionalResult<CalendarSearchResponse>> {
+    const qs = buildQuery({
+      ...filterQueryFields(params),
+      q: params.q.trim(),
+      limit: params.limit ?? 30,
+      offset: params.offset ?? 0,
+    });
+    return requestConditional<CalendarSearchResponse>(`/api/v1/calendar/search${qs}`, { token, bypassCache });
   },
   deleteEvent(token: string, eventId: string): Promise<DeleteEventResult> {
     return request<DeleteEventResult>('/api/v1/events/' + encodeURIComponent(eventId), {

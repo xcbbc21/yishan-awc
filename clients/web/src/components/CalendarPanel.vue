@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useCalendarStore } from '../stores/calendar';
-import { daySummary, eventBadgeText, statusLabel, timeShanghai, weekdayLabel } from '../core/calendar';
+import { eventBadgeText, statusLabel, timeShanghai, weekdayLabel } from '../core/calendar';
+import type { CalendarWindowDay, TaskStatus, WorkEvent } from '../types';
 import ActivityChart from './ActivityChart.vue';
 import Icon from './Icon.vue';
 import StatusBadge from './StatusBadge.vue';
@@ -12,23 +13,53 @@ const scope = computed(() => store.calendarScope);
 const STAT_PILL_ORDER = ['completed', 'running', 'blocked', 'failed', 'cancelled'] as const;
 const CHIP_ORDER = ['running', 'blocked', 'completed', 'failed', 'cancelled'] as const;
 const VIEW_ARIA: Record<string, string> = { month: '月历', week: '周日历', day: '当日日程' };
+const AGENDA_PAGE = 30;
+const AGENDA_EVENTS_PREVIEW = 3;
+
+const EMPTY_STATUS_COUNTS: Record<TaskStatus, number> = {
+  running: 0, blocked: 0, completed: 0, failed: 0, cancelled: 0,
+};
+const EMPTY_DAY: CalendarWindowDay = {
+  task_count: 0,
+  event_count: 0,
+  status_counts: EMPTY_STATUS_COUNTS,
+  previews: [],
+};
+
+const agendaLimit = ref(AGENDA_PAGE);
+const expandedAgendaTasks = reactive(new Set<string>());
+watch(() => [store.selectedDay, store.view, store.filters.agent, store.filters.project, store.filters.status, store.filters.query], () => {
+  agendaLimit.value = AGENDA_PAGE;
+  expandedAgendaTasks.clear();
+});
 
 const cellViews = computed(() => {
-  const taskMap = store.filtered.taskMap;
+  const daysMap = store.windowDays;
   return scope.value.cells.map((cell: { key: string; day: number; inMonth: boolean }) => {
-    const dayEvents = store.byDay.get(cell.key) || [];
-    const summary = daySummary(dayEvents, taskMap);
+    const summary = daysMap[cell.key] || EMPTY_DAY;
     return { cell, summary };
   });
 });
 
-const dayAgenda = computed(() => daySummary(scope.value.scopeEvents, store.filtered.taskMap));
+const dayAgenda = computed(() => store.detailDaySummary);
+const visibleAgendaGroups = computed(() => dayAgenda.value.groups.slice(0, agendaLimit.value));
+const remainingAgendaGroups = computed(() => Math.max(0, dayAgenda.value.groups.length - agendaLimit.value));
+
+function agendaEventsOf(taskId: string, events: WorkEvent[]): WorkEvent[] {
+  if (events.length <= AGENDA_EVENTS_PREVIEW || expandedAgendaTasks.has(taskId)) return events;
+  return events.slice(-AGENDA_EVENTS_PREVIEW);
+}
+
+function toggleAgendaExpand(taskId: string) {
+  if (expandedAgendaTasks.has(taskId)) expandedAgendaTasks.delete(taskId);
+  else expandedAgendaTasks.add(taskId);
+}
 
 function cellTitle(cv: typeof cellViews.value[number]) {
   const { cell, summary } = cv;
-  const statuses = CHIP_ORDER.filter(st => summary.statusCounts[st])
-    .map(st => statusLabel(st) + ' ' + summary.statusCounts[st]);
-  return [cell.key + ' ' + weekdayLabel(cell.key), summary.taskCount + ' 项任务 / ' + summary.eventCount + ' 条事件', ...statuses].join(' · ');
+  const statuses = CHIP_ORDER.filter(st => summary.status_counts[st])
+    .map(st => statusLabel(st) + ' ' + summary.status_counts[st]);
+  return [cell.key + ' ' + weekdayLabel(cell.key), summary.task_count + ' 项任务 / ' + summary.event_count + ' 条事件', ...statuses].join(' · ');
 }
 function cellClasses(cv: { cell: { key: string; inMonth: boolean } }) {
   return {
@@ -89,7 +120,7 @@ function cellClasses(cv: { cell: { key: string; inMonth: boolean } }) {
             </div>
             <div v-if="!dayAgenda.groups.length" class="empty">当天暂无工作记录</div>
             <div
-              v-for="g in dayAgenda.groups"
+              v-for="g in visibleAgendaGroups"
               :key="g.taskId"
               class="agenda-card"
               :class="'acc-' + (g.currentStatus || g.latestStatus)"
@@ -103,8 +134,16 @@ function cellClasses(cv: { cell: { key: string; inMonth: boolean } }) {
                 <span v-if="g.task && g.task.project" class="tag">项目：{{ g.task.project }}</span>
                 <span v-else-if="g.latestEvent.project" class="tag">项目：{{ g.latestEvent.project }}</span>
               </div>
+              <button
+                v-if="g.events.length > AGENDA_EVENTS_PREVIEW"
+                type="button"
+                class="btn tiny ghost"
+                @click="toggleAgendaExpand(g.taskId)"
+              >
+                {{ expandedAgendaTasks.has(g.taskId) ? '收起较早日志' : `展开较早 ${g.events.length - AGENDA_EVENTS_PREVIEW} 条日志` }}
+              </button>
               <div
-                v-for="e in g.events"
+                v-for="e in agendaEventsOf(g.taskId, g.events)"
                 :key="e.event_id"
                 class="agenda-row"
                 role="button"
@@ -120,6 +159,9 @@ function cellClasses(cv: { cell: { key: string; inMonth: boolean } }) {
                 <span v-if="e.late" class="flag">迟到</span>
               </div>
             </div>
+            <button v-if="remainingAgendaGroups > 0" type="button" class="btn ghost card-more" @click="agendaLimit += AGENDA_PAGE">
+              加载更多日程（剩余 {{ remainingAgendaGroups }} 项任务）
+            </button>
           </div>
         </template>
         <template v-else>
@@ -140,25 +182,25 @@ function cellClasses(cv: { cell: { key: string; inMonth: boolean } }) {
               <span class="day-num">{{ cv.cell.day }}</span>
               <span v-if="cv.cell.key === store.todayKey" class="today-tag">今天</span>
             </div>
-            <template v-if="cv.summary.taskCount">
+            <template v-if="cv.summary.task_count">
               <div class="day-metrics">
-                <span class="m-task">{{ cv.summary.taskCount }} 任务</span>
-                <span class="m-event">{{ cv.summary.eventCount }} 事件</span>
+                <span class="m-task">{{ cv.summary.task_count }} 任务</span>
+                <span class="m-event">{{ cv.summary.event_count }} 事件</span>
               </div>
               <div class="day-chips">
                 <template v-for="st in CHIP_ORDER" :key="st">
-                  <span v-if="cv.summary.statusCounts[st]" class="mini-chip" :class="'b-' + st" :style="{ flexGrow: cv.summary.statusCounts[st] }">
-                    <span class="sr-only">{{ cv.summary.statusCounts[st] }} {{ statusLabel(st) }}</span>
+                  <span v-if="cv.summary.status_counts[st]" class="mini-chip" :class="'b-' + st" :style="{ flexGrow: cv.summary.status_counts[st] }">
+                    <span class="sr-only">{{ cv.summary.status_counts[st] }} {{ statusLabel(st) }}</span>
                   </span>
                 </template>
               </div>
               <div v-if="store.view === 'week'" class="week-events">
-                <span v-for="g in cv.summary.groups.slice(0, 2)" :key="g.taskId" class="week-event-row">
-                  <i class="stat-dot" :class="'b-' + g.latestStatus"></i>
-                  <span>{{ g.task?.title || g.latestEvent.title }}</span>
-                  <time>{{ timeShanghai(g.latestEvent.occurred_at) }}</time>
+                <span v-for="p in (cv.summary.previews || []).slice(0, 2)" :key="p.task_id" class="week-event-row">
+                  <i class="stat-dot" :class="'b-' + p.latest_status"></i>
+                  <span>{{ p.title || '(无标题)' }}</span>
+                  <time>{{ timeShanghai(p.occurred_at) }}</time>
                 </span>
-                <small v-if="cv.summary.taskCount > 2">另有 {{ cv.summary.taskCount - 2 }} 项任务</small>
+                <small v-if="cv.summary.task_count > 2">另有 {{ cv.summary.task_count - 2 }} 项任务</small>
               </div>
             </template>
             <div v-else-if="cv.cell.inMonth || store.view === 'week'" class="day-metrics muted">—</div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useCalendarStore } from '../stores/calendar';
 import { eventBadgeText, timeShanghai } from '../core/calendar';
 import AgentMark from './AgentMark.vue';
@@ -10,12 +10,22 @@ import StatusBadge from './StatusBadge.vue';
 
 const store = useCalendarStore();
 
+const PAGE_SIZE = 30;
+const visibleLimit = ref(PAGE_SIZE);
+
 const day = computed(() => store.selectedDay);
 const events = computed(() => store.detailDayEvents);
 const groups = computed(() => {
   const list = store.detailDaySummary.groups;
   return store.latestFirst ? [...list].sort((a, b) => b.latestEvent.occurred_at.localeCompare(a.latestEvent.occurred_at)) : list;
 });
+
+watch(() => [store.selectedDay, store.selectedHour, store.filters.agent, store.filters.project, store.filters.status, store.latestFirst], () => {
+  visibleLimit.value = PAGE_SIZE;
+});
+
+const visibleGroups = computed(() => (store.batchMode ? groups.value : groups.value.slice(0, visibleLimit.value)));
+const remainingGroups = computed(() => (store.batchMode ? 0 : Math.max(0, groups.value.length - visibleLimit.value)));
 
 function expandedOf(taskId: string) {
   return store.batchMode || store.expandedTaskCards.has(taskId);
@@ -41,7 +51,7 @@ function sameStatus(g: { currentStatus: string | null; latestStatus: string }) {
   <template v-else>
     <BatchBar v-if="store.batchMode" :events="events" />
     <div
-      v-for="g in groups"
+      v-for="g in visibleGroups"
       :key="g.taskId"
       class="card task-card"
       :class="expandedOf(g.taskId) ? 'expanded' : 'collapsed'"
@@ -97,5 +107,8 @@ function sameStatus(g: { currentStatus: string | null; latestStatus: string }) {
         <button type="button" class="btn ghost card-more" @click="store.openTask(g.taskId)">查看完整时间线 →</button>
       </template>
     </div>
+    <button v-if="remainingGroups > 0" type="button" class="btn ghost card-more" @click="visibleLimit += PAGE_SIZE">
+      加载更多任务（剩余 {{ remainingGroups }} 项）
+    </button>
   </template>
 </template>

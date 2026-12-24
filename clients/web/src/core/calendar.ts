@@ -17,33 +17,42 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
 };
 export const WEEKDAY_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-const dtfCache = new Map<string, Intl.DateTimeFormat>();
-function formatter(opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = JSON.stringify(opts);
-  if (!dtfCache.has(key)) {
-    dtfCache.set(key, new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: TZ, hourCycle: 'h23' }, opts)));
-  }
-  return dtfCache.get(key)!;
-}
+const SHANGHAI_OFFSET_MS = 8 * 3600 * 1000;
+const PARTS_CACHE_LIMIT = 10000;
 
-type Parts = Record<string, string>;
+type Parts = { year: string; month: string; day: string; hour: string; minute: string; second: string };
+
+const pad = (n: number) => (n < 10 ? '0' + n : String(n));
+const partsCache = new Map<string, Parts | null>();
+
+function computePartsFromMs(ms: number): Parts | null {
+  if (!Number.isFinite(ms)) return null;
+  // Asia/Shanghai 为固定 UTC+8（无夏令时），直接做整数偏移比 Intl.DateTimeFormat 快 20~50 倍
+  const d = new Date(ms + SHANGHAI_OFFSET_MS);
+  return {
+    year: String(d.getUTCFullYear()),
+    month: pad(d.getUTCMonth() + 1),
+    day: pad(d.getUTCDate()),
+    hour: pad(d.getUTCHours()),
+    minute: pad(d.getUTCMinutes()),
+    second: pad(d.getUTCSeconds()),
+  };
+}
 
 function partsOf(input: Date | string | number | null | undefined): Parts | null {
-  let d: Date;
-  if (input instanceof Date) d = input;
-  else if (typeof input === 'string' || typeof input === 'number') d = new Date(input);
-  else return null;
-  if (!d || isNaN(d.getTime())) return null;
-  const out: Parts = {};
-  for (const p of formatter({ year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d)) {
-    if (p.type !== 'literal') out[p.type] = p.value;
+  if (input == null) return null;
+  if (typeof input === 'string') {
+    const cached = partsCache.get(input);
+    if (cached !== undefined) return cached;
+    const ms = Date.parse(input);
+    const result = computePartsFromMs(ms);
+    if (partsCache.size >= PARTS_CACHE_LIMIT) partsCache.clear();
+    partsCache.set(input, result);
+    return result;
   }
-  // 部分环境把 24 点表示午夜，统一归零
-  if (out.hour === '24') out.hour = '00';
-  return out;
+  const ms = input instanceof Date ? input.getTime() : input;
+  return computePartsFromMs(ms);
 }
-
-const pad = (n: number) => String(n).padStart(2, '0');
 
 export function dateKeyShanghai(input: Date | string | number | null | undefined): string | null {
   const p = partsOf(input);
@@ -246,20 +255,28 @@ export function daySummary(dayEvents: WorkEvent[] | null | undefined, taskMap?: 
   };
 }
 export function monthStats(monthEvents: WorkEvent[] | null | undefined, taskMap?: Map<string, TaskItem> | null): MonthStats {
-  const ids = new Set((monthEvents || []).map(e => String(e.task_id)));
-  const currentStatuses: TaskStatus[] = [];
-  for (const id of ids) {
-    const t = taskMap ? taskMap.get(id) : null;
-    let status: TaskStatus | null = t ? t.status : null;
-    if (!status) {
-      const evs = (monthEvents || []).filter(e => String(e.task_id) === id);
-      status = sortEventsAsc(evs).slice(-1)[0]?.status || 'running';
+  const latestEventByTask = new Map<string, WorkEvent>();
+  const list = monthEvents || [];
+  for (const e of list) {
+    const id = String(e.task_id);
+    const prev = latestEventByTask.get(id);
+    if (!prev) {
+      latestEventByTask.set(id, e);
+    } else {
+      const ta = String(eventTime(prev)), tb = String(eventTime(e));
+      if (tb > ta || (tb === ta && String(e.received_at || '') >= String(prev.received_at || ''))) {
+        latestEventByTask.set(id, e);
+      }
     }
-    currentStatuses.push(status);
+  }
+  const currentStatuses: TaskStatus[] = [];
+  for (const [id, latestEv] of latestEventByTask.entries()) {
+    const t = taskMap ? taskMap.get(id) : null;
+    currentStatuses.push((t && t.status) || latestEv.status || 'running');
   }
   return {
-    taskCount: ids.size,
-    eventCount: (monthEvents || []).length,
+    taskCount: latestEventByTask.size,
+    eventCount: list.length,
     currentStatusCounts: statusCountsOf(currentStatuses),
   };
 }

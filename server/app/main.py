@@ -8,6 +8,7 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from .api.v1 import api_router
 from .config import APP_VERSION, cors_origins, expose_docs
@@ -32,6 +33,7 @@ def create_app() -> FastAPI:
         redoc_url='/redoc' if docs_enabled else None,
         openapi_url='/openapi.json' if docs_enabled else None,
     )
+    application.add_middleware(GZipMiddleware, minimum_size=1024)
     origins = cors_origins()
     if origins:
         application.add_middleware(

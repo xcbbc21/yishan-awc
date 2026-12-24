@@ -5,9 +5,10 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from ..config import TERMINAL_STATUSES
-from ..db import connect
+from ..db import bump_data_revision, connect
 from ..schemas import Event
 from .audit import record_audit
+from .indexing import extract_event_index_fields, extract_task_index_fields
 
 ALLOWED_STATUS = {
     'started': ['running'],
@@ -82,9 +83,11 @@ def recompute_task_snapshot(c, tid, now):
     finished = last_occ if status in TERMINAL_STATUSES else None
     updated = last['received_at'] or now
     merged_json = json.dumps(merged_payload, sort_keys=True, ensure_ascii=False)
+    project, kind, title, search_text = extract_task_index_fields(merged_payload, last['agent'])
     c.execute(
-        'UPDATE tasks SET status=?, occurred_at=?, payload=?, created_at=?, updated_at=?, finished_at=? WHERE id=?',
-        (status, last_occ, merged_json, created, updated, finished, tid),
+        'UPDATE tasks SET status=?, occurred_at=?, payload=?, created_at=?, updated_at=?, finished_at=?, '
+        'project=?, kind=?, title=?, search_text=? WHERE id=?',
+        (status, last_occ, merged_json, created, updated, finished, project, kind, title, search_text, tid),
     )
     return True, len(applied), remaining
 
@@ -93,14 +96,6 @@ def serialize_event_row(r):
     item = dict(json.loads(r['payload']))
     item.update(agent=r['agent'], received_at=r['received_at'], applied=bool(r['applied']), late=bool(r['late']))
     return item
-
-
-def _matches_query(item, q):
-    if not q:
-        return True
-    needle = q.casefold()
-    fields = ('title', 'summary', 'outcome', 'blocker', 'next_action')
-    return any(needle in str(item.get(f) or '').casefold() for f in fields)
 
 
 def report_event(e: Event, who: str):
@@ -115,6 +110,7 @@ def report_event(e: Event, who: str):
     tid = str(e.task_id)
     eid = str(e.event_id)
     occ = d['occurred_at']
+    e_proj, e_type, e_status, e_day, e_hour, e_search = extract_event_index_fields(d, who, occ)
     c = connect()
     try:
         c.execute('BEGIN IMMEDIATE')
@@ -135,10 +131,19 @@ def report_event(e: Event, who: str):
                 record_audit(c, tid, who, eid, e.event_type, 'start_task_first', 'event rejected: task does not exist', payload, now)
                 c.execute('COMMIT')
                 raise HTTPException(409, 'Start task first')
-            c.execute('INSERT INTO tasks(id,agent,status,occurred_at,payload,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?)',
-                      (tid, who, e.status, occ, payload, occ, now, None))
-            c.execute('INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late) VALUES(?,?,?,?,?,?,?,?)',
-                      (eid, tid, who, payload, now, occ, 1, 0))
+            t_proj, t_kind, t_title, t_search = extract_task_index_fields(d, who)
+            c.execute(
+                'INSERT INTO tasks(id,agent,status,occurred_at,payload,created_at,updated_at,finished_at,'
+                'project,kind,title,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                (tid, who, e.status, occ, payload, occ, now, None, t_proj, t_kind, t_title, t_search),
+            )
+            c.execute(
+                'INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late,'
+                'project,event_type,status,occurred_day,occurred_hour,search_text) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (eid, tid, who, payload, now, occ, 1, 0, e_proj, e_type, e_status, e_day, e_hour, e_search),
+            )
+            bump_data_revision(c)
             c.execute('COMMIT')
             return {'accepted': True, 'task_id': tid, 'event_id': eid, 'duplicate': False, 'received_at': now}
 
@@ -149,9 +154,14 @@ def report_event(e: Event, who: str):
                 record_audit(c, tid, who, eid, e.event_type, 'invalid_transition', f'started on existing task (status={t["status"]})', payload, now)
                 c.execute('COMMIT')
                 raise HTTPException(409, 'Invalid transition')
-            c.execute('INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late) VALUES(?,?,?,?,?,?,?,?)',
-                      (eid, tid, who, payload, now, occ, 0, 1))
+            c.execute(
+                'INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late,'
+                'project,event_type,status,occurred_day,occurred_hour,search_text) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (eid, tid, who, payload, now, occ, 0, 1, e_proj, e_type, e_status, e_day, e_hour, e_search),
+            )
             record_audit(c, tid, who, eid, e.event_type, 'late_event', f'late event not applied; snapshot status={t["status"]} at {t["occurred_at"]}', payload, now)
+            bump_data_revision(c)
             c.execute('COMMIT')
             return {'accepted': True, 'task_id': tid, 'event_id': eid, 'duplicate': False, 'received_at': now, 'applied': False, 'late': True}
 
@@ -161,11 +171,21 @@ def report_event(e: Event, who: str):
             raise HTTPException(409, 'Invalid transition')
         finished_at = occ if e.event_type == 'finished' else t['finished_at']
         prev_task_payload = json.loads(t['payload'])
-        merged_task_payload = json.dumps(_merge_task_payload(prev_task_payload, d), sort_keys=True, ensure_ascii=False)
-        c.execute('UPDATE tasks SET status=?,occurred_at=?,payload=?,updated_at=?,finished_at=? WHERE id=?',
-                  (e.status, occ, merged_task_payload, now, finished_at, tid))
-        c.execute('INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late) VALUES(?,?,?,?,?,?,?,?)',
-                  (eid, tid, who, payload, now, occ, 1, 0))
+        merged_dict = _merge_task_payload(prev_task_payload, d)
+        merged_task_payload = json.dumps(merged_dict, sort_keys=True, ensure_ascii=False)
+        t_proj, t_kind, t_title, t_search = extract_task_index_fields(merged_dict, who)
+        c.execute(
+            'UPDATE tasks SET status=?,occurred_at=?,payload=?,updated_at=?,finished_at=?,'
+            'project=?,kind=?,title=?,search_text=? WHERE id=?',
+            (e.status, occ, merged_task_payload, now, finished_at, t_proj, t_kind, t_title, t_search, tid),
+        )
+        c.execute(
+            'INSERT INTO events(id,task_id,agent,payload,received_at,occurred_at,applied,late,'
+            'project,event_type,status,occurred_day,occurred_hour,search_text) '
+            'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            (eid, tid, who, payload, now, occ, 1, 0, e_proj, e_type, e_status, e_day, e_hour, e_search),
+        )
+        bump_data_revision(c)
         c.execute('COMMIT')
         return {'accepted': True, 'task_id': tid, 'event_id': eid, 'duplicate': False, 'received_at': now}
     except HTTPException:
@@ -190,45 +210,37 @@ def list_events(task_id=None, agent=None, project=None, event_type=None, q=None,
     if agent:
         clauses.append('agent = ?')
         params.append(agent)
+    if project:
+        clauses.append('project = ?')
+        params.append(project)
+    if event_type:
+        clauses.append('event_type = ?')
+        params.append(event_type)
     if from_iso:
         clauses.append('occurred_at IS NOT NULL AND occurred_at >= ?')
         params.append(from_iso)
     if to_iso:
         clauses.append('occurred_at IS NOT NULL AND occurred_at <= ?')
         params.append(to_iso)
-    sql = 'SELECT * FROM events'
+    if q and q.strip():
+        clauses.append('INSTR(search_text, ?) > 0')
+        params.append(q.strip().casefold())
+    sql = 'SELECT agent, received_at, applied, late, payload FROM events'
     if clauses:
         sql += ' WHERE ' + ' AND '.join(clauses)
     sql += ' ORDER BY received_at DESC'
-    needs_python_filter = bool(project or event_type or q)
-    if not needs_python_filter:
-        if limit is not None:
-            sql += ' LIMIT ?'
-            params.append(int(limit))
-            if offset:
-                sql += ' OFFSET ?'
-                params.append(int(offset))
-        elif offset:
-            sql += ' LIMIT -1 OFFSET ?'
+    if limit is not None:
+        sql += ' LIMIT ?'
+        params.append(int(limit))
+        if offset:
+            sql += ' OFFSET ?'
             params.append(int(offset))
+    elif offset:
+        sql += ' LIMIT -1 OFFSET ?'
+        params.append(int(offset))
     with connect() as c:
         rows = c.execute(sql, params).fetchall()
-    out = []
-    for r in rows:
-        item = serialize_event_row(r)
-        if project and item.get('project') != project:
-            continue
-        if event_type and item.get('event_type') != event_type:
-            continue
-        if not _matches_query(item, q):
-            continue
-        out.append(item)
-    if needs_python_filter:
-        if offset:
-            out = out[offset:]
-        if limit is not None:
-            out = out[:limit]
-    return out
+    return [serialize_event_row(r) for r in rows]
 
 
 def delete_events(event_ids, who):
@@ -256,12 +268,15 @@ def delete_events(event_ids, who):
             remaining_events += rem
             (remaining_tasks if exists else removed_tasks).append(tid)
         for r in rows:
-            try:
-                event_type = json.loads(r['payload']).get('event_type')
-            except (ValueError, TypeError):
-                event_type = None
+            event_type = r['event_type']
+            if not event_type:
+                try:
+                    event_type = json.loads(r['payload']).get('event_type')
+                except (ValueError, TypeError):
+                    event_type = None
             record_audit(c, r['task_id'], who, r['id'], event_type, 'event_deleted',
                          f'batch event deletion; remaining_events_total={remaining_events}', r['payload'], now)
+        bump_data_revision(c)
         c.execute('COMMIT')
         return {'deleted': True, 'deleted_events': len(rows),
                 'deleted_event_ids': [r['id'] for r in rows],
@@ -292,15 +307,18 @@ def delete_event(event_id, who):
             raise HTTPException(404, 'Event not found')
         tid = row['task_id']
         payload = row['payload']
-        try:
-            event_type = json.loads(payload).get('event_type')
-        except (ValueError, TypeError):
-            event_type = None
+        event_type = row['event_type']
+        if not event_type:
+            try:
+                event_type = json.loads(payload).get('event_type')
+            except (ValueError, TypeError):
+                event_type = None
         now = datetime.now(timezone.utc).isoformat()
         c.execute('DELETE FROM events WHERE id=?', (eid,))
         exists, applied_count, remaining = recompute_task_snapshot(c, tid, now)
         record_audit(c, tid, who, eid, event_type, 'event_deleted',
                      f'manual event deletion; task_exists={exists}; remaining_events={remaining}', payload, now)
+        bump_data_revision(c)
         c.execute('COMMIT')
         return {'deleted': True, 'event_id': eid, 'task_id': tid,
                 'task_exists': exists, 'remaining_events': remaining, 'applied_events': applied_count}

@@ -1,18 +1,32 @@
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 
-import { api, ApiError } from '../api/client';
+import { api, ApiError, type CalendarFilterParams } from '../api/client';
 import {
   addDaysToKey, addMonths, buildOpenTasks, dateKeyShanghai, dateTimeShanghai, daySummary,
-  eventTypeLabel, eventsByDay, filterData, filterOptions, formatRangeLabel, monthEventsOf,
-  monthGrid, monthStats, parseKey, searchResults, sortEventsAsc, statusLabel, hourlyEvents, timeShanghai,
-  weekKeysOf, weekdayLabel, ALL_STATUSES,
+  daysInMonth, eventTypeLabel, formatRangeLabel, hourlyEvents, monthGrid, monthStats,
+  parseKey, sortEventsAsc, statusLabel, taskMapOf, timeShanghai, weekKeysOf, weekdayLabel,
+  ALL_STATUSES,
 } from '../core/calendar';
-import type { AgentRecord, CalendarView, Filters, TaskItem, TaskStatus, WorkEvent } from '../types';
+import type {
+  AgentRecord, CalendarDayResponse, CalendarOverviewResponse, CalendarSearchItem,
+  CalendarView, CalendarWindowDay, CalendarWindowResponse, Filters, MonthStats,
+  TaskItem, TaskStatus, WorkEvent,
+} from '../types';
 
 export const KEY_STORAGE = 'yishan_awc_session_token';
+const SEARCH_PAGE_SIZE = 30;
+const VISIBILITY_REFRESH_COOLDOWN_MS = 20_000;
 
 type ScopeCell = { key: string; day: number; inMonth: boolean };
+
+function emptyStatusCounts(): Record<TaskStatus, number> {
+  return { running: 0, blocked: 0, completed: 0, failed: 0, cancelled: 0 };
+}
+
+function emptyMonthStats(): MonthStats {
+  return { taskCount: 0, eventCount: 0, currentStatusCounts: emptyStatusCounts() };
+}
 
 export const useCalendarStore = defineStore('calendar', () => {
   // ---------------- 认证与连接状态 ----------------
@@ -25,15 +39,36 @@ export const useCalendarStore = defineStore('calendar', () => {
   const gateInput = ref('');
   const userName = ref('');
   const userRole = ref('');
-  const agentList = ref<AgentRecord[]>([]);
+  const agentList = shallowRef<AgentRecord[]>([]);
   const agentsLoading = ref(false);
   const agentsBusyId = ref<string | null>(null);
   const agentsError = ref('');
   const agentsModalOpen = ref(false);
 
-  // ---------------- 数据 ----------------
-  const events = ref<WorkEvent[]>([]);
-  const tasks = ref<TaskItem[]>([]);
+  // ---------------- 按需加载数据（shallowRef 避免深度代理大列表） ----------------
+  const totalTasks = ref(0);
+  const totalEvents = ref(0);
+  const agentOptsRaw = shallowRef<Array<[string, number]>>([]);
+  const projectOptsRaw = shallowRef<Array<[string, number]>>([]);
+  const statusTotalsRaw = shallowRef<Record<TaskStatus, number>>(emptyStatusCounts());
+  const openTaskRows = shallowRef<TaskItem[]>([]);
+
+  const windowDays = shallowRef<Record<string, CalendarWindowDay>>({});
+  const windowScopeStats = shallowRef<MonthStats>(emptyMonthStats());
+
+  const dayEventsRaw = shallowRef<WorkEvent[]>([]);
+  const dayTasksRaw = shallowRef<TaskItem[]>([]);
+  const dayTaskEventCounts = shallowRef<Record<string, number>>({});
+
+  const selectedTaskDetail = shallowRef<TaskItem | null>(null);
+  const selectedTaskLoading = ref(false);
+
+  const searchItems = shallowRef<CalendarSearchItem[]>([]);
+  const searchTotal = ref(0);
+  const searchHasMore = ref(false);
+  const searchLoading = ref(false);
+  const searchLoadingMore = ref(false);
+
   const loaded = ref(false);
   const loading = ref(false);
   const refreshing = ref(false);
@@ -61,63 +96,100 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   let timer: ReturnType<typeof setInterval> | null = null;
   let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+  let lastLoadedAt = 0;
+  let adminStateLoaded = false;
+
+  // 单调序号防并发乱序覆盖
+  let overviewSeq = 0;
+  let windowSeq = 0;
+  let daySeq = 0;
+  let taskSeq = 0;
+  let searchSeq = 0;
 
   // ---------------- 派生数据 ----------------
   const canLoad = computed(() => !authRequired.value || !!key.value);
   const pendingAgentCount = computed(() => agentList.value.filter(a => a.status === 'pending').length);
   const isSuperAdmin = computed(() => userRole.value === 'super_admin' || !authRequired.value);
-  const filterOpts = computed(() => filterOptions(tasks.value, events.value));
+  const filterOpts = computed(() => ({
+    agents: [...agentOptsRaw.value].sort((a, b) => a[0].localeCompare(b[0], 'zh')),
+    projects: [...projectOptsRaw.value].sort((a, b) => a[0].localeCompare(b[0], 'zh')),
+  }));
   const hasFilters = computed(() => filters.status !== 'all' || filters.agent !== 'all' || filters.project !== 'all' || !!searchInput.value);
-  const statusTotals = computed(() => {
-    // 历史日志也可能匹配关键词，计数与搜索结果同样按任务去重。
-    const { events: matches, taskMap } = filterData(events.value, tasks.value, { ...filters, status: 'all' });
-    return monthStats(matches, taskMap).currentStatusCounts;
-  });
-  const filtered = computed(() => filterData(events.value, tasks.value, filters));
-  const byDay = computed(() => eventsByDay(filtered.value.events));
-  const openTasks = computed(() => buildOpenTasks(tasks.value, todayKey.value, filters));
+  const statusTotals = computed(() => statusTotalsRaw.value);
+  const openTasks = computed(() => buildOpenTasks(openTaskRows.value, todayKey.value, filters));
+
+  const dayTaskMap = computed(() => taskMapOf(dayTasksRaw.value));
+  const dayEvents = computed(() => dayEventsRaw.value);
+  const hours = computed(() => hourlyEvents(dayEvents.value));
+  const detailDayEvents = computed(() => selectedHour.value === null ? dayEvents.value : hours.value[selectedHour.value]);
+  const detailDaySummary = computed(() => daySummary(detailDayEvents.value, dayTaskMap.value));
 
   const calendarScope = computed(() => {
     const selectedKey = selectedDay.value || todayKey.value;
-    let scopeEvents: WorkEvent[] = [];
     let scopePrefix = '本月';
     let calLabel = `${year.value}年${month.value}月`;
     let cells: ScopeCell[] = [];
+    let fromDay = selectedKey;
+    let toDay = selectedKey;
+    let scopeFrom = selectedKey;
+    let scopeTo = selectedKey;
+
     if (view.value === 'week') {
       const keys = weekKeysOf(selectedKey);
-      const keySet = new Set(keys);
-      scopeEvents = filtered.value.events.filter(e => keySet.has(dateKeyShanghai(e.occurred_at) || ''));
       scopePrefix = '本周';
-      calLabel = formatRangeLabel(keys[0], keys[keys.length - 1]);
+      calLabel = keys.length ? formatRangeLabel(keys[0], keys[keys.length - 1]) : '';
       cells = keys.map(k => ({ key: k, day: parseKey(k)!.d, inMonth: true }));
+      if (keys.length) {
+        fromDay = keys[0];
+        toDay = keys[keys.length - 1];
+        scopeFrom = fromDay;
+        scopeTo = toDay;
+      }
     } else if (view.value === 'day') {
-      scopeEvents = byDay.value.get(selectedKey) || [];
       scopePrefix = '当日';
       calLabel = selectedKey + ' ' + weekdayLabel(selectedKey);
       cells = [];
     } else {
-      scopeEvents = monthEventsOf(filtered.value.events, year.value, month.value);
       cells = monthGrid(year.value, month.value);
+      if (cells.length) {
+        fromDay = cells[0].key;
+        toDay = cells[cells.length - 1].key;
+      }
+      const mm = String(month.value).padStart(2, '0');
+      const dim = String(daysInMonth(year.value, month.value)).padStart(2, '0');
+      scopeFrom = `${year.value}-${mm}-01`;
+      scopeTo = `${year.value}-${mm}-${dim}`;
     }
-    const stats = monthStats(scopeEvents, filtered.value.taskMap);
-    return { selectedKey, scopeEvents, scopePrefix, calLabel, cells, stats };
+
+    const stats: MonthStats = view.value === 'day'
+      ? monthStats(dayEventsRaw.value, dayTaskMap.value)
+      : windowScopeStats.value;
+
+    return { selectedKey, scopePrefix, calLabel, cells, stats, fromDay, toDay, scopeFrom, scopeTo };
   });
 
   const detailLoading = computed(() => !loaded.value && loading.value);
   const isSearch = computed(() => !selectedTaskId.value && !!filters.query);
-  const dayEvents = computed(() => byDay.value.get(selectedDay.value) || []);
-  const hours = computed(() => hourlyEvents(dayEvents.value));
-  const detailDayEvents = computed(() => selectedHour.value === null ? dayEvents.value : hours.value[selectedHour.value]);
-  const detailDaySummary = computed(() => daySummary(detailDayEvents.value, filtered.value.taskMap));
-  const searchList = computed(() => (isSearch.value ? searchResults(events.value, tasks.value, filters) : []));
+
   const selectedTask = computed(() => {
     if (!selectedTaskId.value) return null;
-    return tasks.value.find(t => String(t.task_id) === selectedTaskId.value) || null;
+    if (selectedTaskDetail.value && String(selectedTaskDetail.value.task_id) === selectedTaskId.value) {
+      return selectedTaskDetail.value;
+    }
+    return dayTasksRaw.value.find(t => String(t.task_id) === selectedTaskId.value)
+      || openTaskRows.value.find(t => String(t.task_id) === selectedTaskId.value)
+      || searchItems.value.find(r => r.task_id === selectedTaskId.value)?.task
+      || null;
   });
+
   const selectedTaskEvents = computed(() => {
     if (!selectedTaskId.value) return [];
-    return sortEventsAsc(events.value.filter(e => String(e.task_id) === selectedTaskId.value));
+    if (selectedTaskDetail.value && String(selectedTaskDetail.value.task_id) === selectedTaskId.value && Array.isArray(selectedTaskDetail.value.events)) {
+      return sortEventsAsc(selectedTaskDetail.value.events);
+    }
+    return sortEventsAsc(dayEventsRaw.value.filter(e => String(e.task_id) === selectedTaskId.value));
   });
+
   const detailMode = computed<'loading' | 'task' | 'search' | 'day'>(() => {
     if (detailLoading.value) return 'loading';
     if (selectedTaskId.value) return 'task';
@@ -125,6 +197,197 @@ export const useCalendarStore = defineStore('calendar', () => {
     return 'day';
   });
 
+  function currentFilterParams(): CalendarFilterParams {
+    return {
+      agent: filters.agent,
+      project: filters.project,
+      status: filters.status,
+      q: filters.query,
+    };
+  }
+
+  function updateConnectedStatusText() {
+    setStatus(
+      'ok',
+      '已连接' + (authRequired.value ? '' : '（本地免验证）') + ' · ' + totalEvents.value + ' 事件 / ' + totalTasks.value + ' 任务',
+    );
+  }
+
+  function applyOverview(ov: CalendarOverviewResponse) {
+    totalTasks.value = ov.total_tasks || 0;
+    totalEvents.value = ov.total_events || 0;
+    agentOptsRaw.value = Array.isArray(ov.agents) ? ov.agents : [];
+    projectOptsRaw.value = Array.isArray(ov.projects) ? ov.projects : [];
+    statusTotalsRaw.value = ov.status_totals || emptyStatusCounts();
+    openTaskRows.value = Array.isArray(ov.open_tasks) ? ov.open_tasks : [];
+    updateConnectedStatusText();
+  }
+
+  function applyWindow(win: CalendarWindowResponse, replaceAll = false) {
+    const next: Record<string, CalendarWindowDay> = replaceAll ? {} : { ...windowDays.value };
+    if (!replaceAll && win.from && win.to) {
+      for (const k of Object.keys(next)) {
+        if (k >= win.from && k <= win.to) delete next[k];
+      }
+    }
+    if (win.days) {
+      for (const [k, v] of Object.entries(win.days)) {
+        next[k] = v;
+      }
+    }
+    windowDays.value = next;
+    const st = win.scope_stats;
+    windowScopeStats.value = st
+      ? {
+          taskCount: st.task_count || 0,
+          eventCount: st.event_count || 0,
+          currentStatusCounts: st.current_status_counts || emptyStatusCounts(),
+        }
+      : emptyMonthStats();
+  }
+
+  function applyDay(dayRes: CalendarDayResponse) {
+    dayEventsRaw.value = Array.isArray(dayRes.events) ? dayRes.events : [];
+    dayTasksRaw.value = Array.isArray(dayRes.tasks) ? dayRes.tasks : [];
+    dayTaskEventCounts.value = dayRes.task_event_counts || {};
+  }
+
+  function handleFetchError(err: unknown) {
+    const e = err as ApiError;
+    error.value = e.message || '加载失败';
+    setStatus('err', e.auth ? '认证失败' : '连接失败');
+    if (e.auth) {
+      key.value = '';
+      localStorage.removeItem(KEY_STORAGE);
+      api.clearCache();
+      showGate(false, e.message);
+    }
+  }
+
+  // ---------------- 细粒度按需拉取 ----------------
+  async function fetchOverview(opts?: { force?: boolean; skipUnchanged?: boolean }) {
+    if (!canLoad.value) return;
+    const seq = ++overviewSeq;
+    try {
+      const res = await api.calendarOverview(key.value, currentFilterParams(), !!opts?.force);
+      if (seq !== overviewSeq) return;
+      if (opts?.skipUnchanged && res.notModified) return;
+      applyOverview(res.data);
+      validateSelections();
+    } catch (err) {
+      if (seq === overviewSeq) handleFetchError(err);
+    }
+  }
+
+  async function fetchWindow(opts?: { force?: boolean; skipUnchanged?: boolean; replaceAll?: boolean }) {
+    if (!canLoad.value || view.value === 'day') return;
+    const sc = calendarScope.value;
+    if (!sc.fromDay || !sc.toDay) return;
+    const seq = ++windowSeq;
+    try {
+      const res = await api.calendarWindow(
+        key.value,
+        {
+          from: sc.fromDay,
+          to: sc.toDay,
+          scope_from: sc.scopeFrom,
+          scope_to: sc.scopeTo,
+          include_previews: true,
+          ...currentFilterParams(),
+        },
+        !!opts?.force,
+      );
+      if (seq !== windowSeq) return;
+      if (opts?.skipUnchanged && res.notModified) return;
+      applyWindow(res.data, !!opts?.replaceAll);
+    } catch (err) {
+      if (seq === windowSeq) handleFetchError(err);
+    }
+  }
+
+  async function fetchDay(opts?: { force?: boolean; skipUnchanged?: boolean }) {
+    if (!canLoad.value || !selectedDay.value) return;
+    const seq = ++daySeq;
+    try {
+      const res = await api.calendarDay(
+        key.value,
+        { date: selectedDay.value, ...currentFilterParams() },
+        !!opts?.force,
+      );
+      if (seq !== daySeq) return;
+      if (opts?.skipUnchanged && res.notModified) return;
+      applyDay(res.data);
+      validateSelections();
+    } catch (err) {
+      if (seq === daySeq) handleFetchError(err);
+    }
+  }
+
+  async function fetchTaskDetail(taskId: string, opts?: { force?: boolean; skipUnchanged?: boolean }) {
+    if (!canLoad.value || !taskId) return;
+    const seq = ++taskSeq;
+    selectedTaskLoading.value = true;
+    try {
+      const res = await api.getTask(key.value, taskId, !!opts?.force);
+      if (seq !== taskSeq) return;
+      if (opts?.skipUnchanged && res.notModified) return;
+      selectedTaskDetail.value = res.data;
+    } catch (err) {
+      if (seq !== taskSeq) return;
+      const e = err as ApiError;
+      if (e.status === 404) {
+        selectedTaskDetail.value = null;
+        selectedTaskId.value = null;
+      } else {
+        handleFetchError(err);
+      }
+    } finally {
+      if (seq === taskSeq) selectedTaskLoading.value = false;
+    }
+  }
+
+  async function fetchSearch(opts?: { force?: boolean; skipUnchanged?: boolean; append?: boolean }) {
+    const q = filters.query.trim();
+    if (!canLoad.value || !q) {
+      searchItems.value = [];
+      searchTotal.value = 0;
+      searchHasMore.value = false;
+      return;
+    }
+    const seq = ++searchSeq;
+    const append = !!opts?.append;
+    const offset = append ? searchItems.value.length : 0;
+    if (append) searchLoadingMore.value = true;
+    else searchLoading.value = true;
+    try {
+      const res = await api.calendarSearch(
+        key.value,
+        { ...currentFilterParams(), q, limit: SEARCH_PAGE_SIZE, offset },
+        !!opts?.force,
+      );
+      if (seq !== searchSeq) return;
+      if (!append && opts?.skipUnchanged && res.notModified) return;
+      searchTotal.value = res.data.total || 0;
+      searchHasMore.value = !!res.data.has_more;
+      searchItems.value = append
+        ? [...searchItems.value, ...(res.data.items || [])]
+        : (res.data.items || []);
+    } catch (err) {
+      if (seq === searchSeq) handleFetchError(err);
+    } finally {
+      if (seq === searchSeq) {
+        searchLoading.value = false;
+        searchLoadingMore.value = false;
+      }
+    }
+  }
+
+  async function loadMoreSearch() {
+    if (searchLoading.value || searchLoadingMore.value || !searchHasMore.value) return;
+    await fetchSearch({ append: true });
+  }
+
+  // ---------------- 细粒度响应式监听 ----------------
   // 仅保留当前可见范围内的批量选择，防止切换日期后误删隐藏日志。
   watch([selectedHour, selectedTaskId], exitBatch, { flush: 'sync' });
   watch([selectedDay, view, () => filters.agent, () => filters.project,
@@ -133,6 +396,47 @@ export const useCalendarStore = defineStore('calendar', () => {
     selectedHour.value = null;
     selectedTaskId.value = null;
   }, { flush: 'sync' });
+
+  // 按请求维度拆分监听，避免切换单日时重拉月历或全局概览
+  const overviewKey = computed(() => `${filters.agent}|${filters.project}|${filters.status || 'all'}|${filters.query}`);
+  const windowKey = computed(() => {
+    if (view.value === 'day') return 'day';
+    const sc = calendarScope.value;
+    return `${view.value}|${sc.fromDay}|${sc.toDay}|${sc.scopeFrom}|${sc.scopeTo}|${overviewKey.value}`;
+  });
+  const dayKey = computed(() => `${selectedDay.value}|${overviewKey.value}`);
+  const searchKey = computed(() => (filters.query ? overviewKey.value : ''));
+
+  let lastWindowFilterKey = '';
+  watch(overviewKey, () => {
+    if (loaded.value) void fetchOverview();
+  });
+  watch(windowKey, (next) => {
+    if (loaded.value && next !== 'day') {
+      const filterChanged = overviewKey.value !== lastWindowFilterKey;
+      lastWindowFilterKey = overviewKey.value;
+      void fetchWindow({ replaceAll: filterChanged });
+    }
+  });
+  watch(dayKey, () => {
+    if (loaded.value && selectedDay.value) void fetchDay();
+  });
+  watch(searchKey, (next) => {
+    if (!loaded.value) return;
+    if (next) void fetchSearch();
+    else {
+      searchItems.value = [];
+      searchTotal.value = 0;
+      searchHasMore.value = false;
+    }
+  });
+  watch(selectedTaskId, (tid) => {
+    if (!tid) {
+      selectedTaskDetail.value = null;
+      return;
+    }
+    if (loaded.value) void fetchTaskDetail(tid);
+  });
 
   function selectHour(hour: number | null) {
     selectedTaskId.value = null;
@@ -171,7 +475,6 @@ export const useCalendarStore = defineStore('calendar', () => {
     const opts = filterOpts.value;
     if (filters.agent !== 'all' && !opts.agents.some(a => a[0] === filters.agent)) filters.agent = 'all';
     if (filters.project !== 'all' && !opts.projects.some(p => p[0] === filters.project)) filters.project = 'all';
-    if (selectedTaskId.value && !tasks.value.some(t => String(t.task_id) === selectedTaskId.value)) selectedTaskId.value = null;
     const visible = selectedTaskId.value ? selectedTaskEvents.value : detailDayEvents.value;
     if (selectedHour.value !== null && !hours.value[selectedHour.value].length) selectedHour.value = null;
     if (!visible.length) exitBatch();
@@ -181,8 +484,9 @@ export const useCalendarStore = defineStore('calendar', () => {
     }
   }
 
-  async function loadData(opts?: { silent?: boolean }) {
+  async function loadData(opts?: { silent?: boolean; force?: boolean }) {
     const silent = !!(opts && opts.silent);
+    const force = !!(opts && opts.force);
     if (!canLoad.value) {
       showGate(false);
       return;
@@ -194,27 +498,91 @@ export const useCalendarStore = defineStore('calendar', () => {
       error.value = '';
       setStatus('loading', '加载中…');
     }
+
+    const sc = calendarScope.value;
+    const fp = currentFilterParams();
+    const oSeq = ++overviewSeq;
+    const wSeq = ++windowSeq;
+    const dSeq = ++daySeq;
+    const tSeq = ++taskSeq;
+    const sSeq = ++searchSeq;
+
     try {
-      const [evs, tks] = await Promise.all([api.listEvents(key.value), api.listTasks(key.value)]);
-      events.value = Array.isArray(evs) ? evs : [];
-      tasks.value = Array.isArray(tks) ? tks : [];
+      const ovPromise = api.calendarOverview(key.value, fp, force);
+      const winPromise = view.value !== 'day' && sc.fromDay && sc.toDay
+        ? api.calendarWindow(
+            key.value,
+            {
+              from: sc.fromDay,
+              to: sc.toDay,
+              scope_from: sc.scopeFrom,
+              scope_to: sc.scopeTo,
+              include_previews: true,
+              ...fp,
+            },
+            force,
+          )
+        : Promise.resolve(null);
+      const dayPromise = selectedDay.value
+        ? api.calendarDay(key.value, { date: selectedDay.value, ...fp }, force)
+        : Promise.resolve(null);
+      const taskPromise = selectedTaskId.value
+        ? api.getTask(key.value, selectedTaskId.value, force).catch((err: ApiError) => {
+            if (err.status === 404) return null;
+            throw err;
+          })
+        : Promise.resolve(undefined);
+      const searchPromise = filters.query.trim()
+        ? api.calendarSearch(key.value, { ...fp, q: filters.query.trim(), limit: SEARCH_PAGE_SIZE, offset: 0 }, force)
+        : Promise.resolve(null);
+
+      // 首次加载时与主数据并行拉取管理员元数据，消除串行 RTT
+      if (authRequired.value && key.value && !adminStateLoaded) {
+        void refreshAdminState();
+      }
+
+      const [ovRes, winRes, dayRes, taskRes, searchRes] = await Promise.all([
+        ovPromise, winPromise, dayPromise, taskPromise, searchPromise,
+      ]);
+
+      const skipUnchanged = silent && loaded.value && !force;
+      if (oSeq === overviewSeq && (!skipUnchanged || !ovRes.notModified)) {
+        applyOverview(ovRes.data);
+      } else if (!loaded.value) {
+        applyOverview(ovRes.data);
+      }
+      if (winRes && wSeq === windowSeq && (!skipUnchanged || !winRes.notModified)) {
+        lastWindowFilterKey = overviewKey.value;
+        applyWindow(winRes.data, force || !loaded.value);
+      }
+      if (dayRes && dSeq === daySeq && (!skipUnchanged || !dayRes.notModified)) {
+        applyDay(dayRes.data);
+      }
+      if (taskRes !== undefined && tSeq === taskSeq) {
+        if (taskRes === null) {
+          selectedTaskDetail.value = null;
+          selectedTaskId.value = null;
+        } else if (!skipUnchanged || !taskRes.notModified) {
+          selectedTaskDetail.value = taskRes.data;
+        }
+      }
+      if (searchRes && sSeq === searchSeq && (!skipUnchanged || !searchRes.notModified)) {
+        searchTotal.value = searchRes.data.total || 0;
+        searchHasMore.value = !!searchRes.data.has_more;
+        searchItems.value = searchRes.data.items || [];
+      }
+
       loaded.value = true;
+      lastLoadedAt = Date.now();
       error.value = '';
-      setStatus('ok', '已连接' + (authRequired.value ? '' : '（本地免验证）') + ' · ' + events.value.length + ' 事件 / ' + tasks.value.length + ' 任务');
+      updateConnectedStatusText();
       hideGate();
       validateSelections();
-      if (authRequired.value && key.value) {
+      if (authRequired.value && key.value && !silent) {
         void refreshAdminState();
       }
     } catch (err) {
-      const e = err as ApiError;
-      error.value = e.message || '加载失败';
-      setStatus('err', e.auth ? '认证失败' : '连接失败');
-      if (e.auth) {
-        key.value = '';
-        localStorage.removeItem(KEY_STORAGE);
-        showGate(false, e.message);
-      }
+      handleFetchError(err);
     } finally {
       loading.value = false;
       refreshing.value = false;
@@ -233,8 +601,10 @@ export const useCalendarStore = defineStore('calendar', () => {
       const result = await api.login(username, val);
       key.value = result.token;
       localStorage.setItem(KEY_STORAGE, result.token);
+      api.clearCache();
+      adminStateLoaded = false;
       error.value = '';
-      await loadData();
+      await loadData({ force: true });
       if (gateVisible.value) {
         key.value = '';
         localStorage.removeItem(KEY_STORAGE);
@@ -251,6 +621,9 @@ export const useCalendarStore = defineStore('calendar', () => {
     if (token) {
       try { await api.logout(token); } catch { /* 本地仍清理登录态 */ }
     }
+    loaded.value = false;
+    adminStateLoaded = false;
+    api.clearCache();
     key.value = '';
     localStorage.removeItem(KEY_STORAGE);
     userName.value = '';
@@ -258,9 +631,21 @@ export const useCalendarStore = defineStore('calendar', () => {
     agentList.value = [];
     agentsError.value = '';
     agentsModalOpen.value = false;
-    events.value = [];
-    tasks.value = [];
-    loaded.value = false;
+    totalTasks.value = 0;
+    totalEvents.value = 0;
+    agentOptsRaw.value = [];
+    projectOptsRaw.value = [];
+    statusTotalsRaw.value = emptyStatusCounts();
+    openTaskRows.value = [];
+    windowDays.value = {};
+    windowScopeStats.value = emptyMonthStats();
+    dayEventsRaw.value = [];
+    dayTasksRaw.value = [];
+    dayTaskEventCounts.value = {};
+    selectedTaskDetail.value = null;
+    searchItems.value = [];
+    searchTotal.value = 0;
+    searchHasMore.value = false;
     batchMode.value = false;
     selectedEventIds.clear();
     expandedTaskCards.clear();
@@ -348,7 +733,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     searchDebounce = setTimeout(() => {
       filters.query = raw.trim();
       if (filters.query) selectedTaskId.value = null;
-    }, 140);
+    }, 180);
   }
 
   function clearFilters() {
@@ -409,10 +794,13 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   // ---------------- 删除动作 ----------------
   async function deleteEvent(eventId: string, label?: string) {
-    const event = events.value.find(e => String(e.event_id) === String(eventId));
+    const pool = selectedTaskId.value ? selectedTaskEvents.value : dayEventsRaw.value;
+    const event = pool.find(e => String(e.event_id) === String(eventId));
     if (!event) return;
     const tid = String(event.task_id);
-    const count = events.value.filter(e => String(e.task_id) === tid).length;
+    const count = selectedTaskId.value === tid
+      ? selectedTaskEvents.value.length
+      : (dayTaskEventCounts.value[tid] ?? dayEventsRaw.value.filter(e => String(e.task_id) === tid).length);
     const name = label || event.title || eventTypeLabel(event.event_type) || '这条日志';
     const msg = count <= 1
       ? '确定删除「' + name + '」吗？这是该任务的最后一条日志，删除后整个任务也会被移除，且无法恢复。'
@@ -422,7 +810,8 @@ export const useCalendarStore = defineStore('calendar', () => {
     try {
       const result = await api.deleteEvent(key.value, eventId);
       if (selectedTaskId.value === tid && result && result.task_exists === false) selectedTaskId.value = null;
-      await loadData();
+      api.clearCache();
+      await loadData({ force: true });
     } catch (err) {
       const e = err as ApiError;
       error.value = e.message || '删除失败';
@@ -437,7 +826,8 @@ export const useCalendarStore = defineStore('calendar', () => {
     try {
       await api.deleteTask(key.value, taskId);
       if (selectedTaskId.value && String(selectedTaskId.value) === String(taskId)) selectedTaskId.value = null;
-      await loadData();
+      api.clearCache();
+      await loadData({ force: true });
     } catch (err) {
       const e = err as ApiError;
       error.value = e.message || '删除失败';
@@ -457,7 +847,8 @@ export const useCalendarStore = defineStore('calendar', () => {
       }
       batchMode.value = false;
       selectedEventIds.clear();
-      await loadData();
+      api.clearCache();
+      await loadData({ force: true });
     } catch (err) {
       const e = err as ApiError;
       error.value = e.message || '批量删除失败';
@@ -477,7 +868,9 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   function onVisibilityChange() {
     if (!document.hidden && autoRefresh.value && canLoad.value && loaded.value) {
-      void loadData({ silent: true });
+      if (Date.now() - lastLoadedAt >= VISIBILITY_REFRESH_COOLDOWN_MS) {
+        void loadData({ silent: true });
+      }
     }
   }
 
@@ -485,6 +878,19 @@ export const useCalendarStore = defineStore('calendar', () => {
     initDateState();
     setupAutoRefresh();
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (key.value) {
+      // 已有本地会话 Token 时，/health 与首屏数据并行拉取，消除串行等待
+      const healthPromise = api.health()
+        .then(h => {
+          authRequired.value = h.auth_required !== false;
+          if (loaded.value) updateConnectedStatusText();
+        })
+        .catch(() => { authRequired.value = true; });
+      await Promise.all([healthPromise, loadData()]);
+      return;
+    }
+
     try {
       const health = await api.health();
       authRequired.value = health.auth_required !== false;
@@ -492,8 +898,6 @@ export const useCalendarStore = defineStore('calendar', () => {
       authRequired.value = true;
     }
     if (!authRequired.value) {
-      await loadData();
-    } else if (key.value) {
       await loadData();
     } else {
       showGate(false);
@@ -510,6 +914,7 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   async function refreshAdminState() {
     if (!key.value) return;
+    adminStateLoaded = true;
     try {
       const [meRes, agentsRes] = await Promise.all([
         api.me(key.value).catch(() => null),
@@ -599,7 +1004,7 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   function refreshClick() {
     if (!canLoad.value) showGate(false);
-    else void loadData();
+    else void loadData({ force: true });
   }
 
   return {
@@ -607,13 +1012,15 @@ export const useCalendarStore = defineStore('calendar', () => {
     // state
     key, authRequired, gateVisible, gateCancellable, gateError, gateUsername, gateInput,
     userName, userRole, agentList, agentsLoading, agentsBusyId, agentsError, agentsModalOpen,
-    events, tasks, loaded, loading, refreshing, error, statusKind, statusText,
+    totalTasks, totalEvents, windowDays,
+    loaded, loading, refreshing, error, statusKind, statusText,
     todayKey, selectedDay, year, month, view, selectedTaskId, filters, searchInput, autoRefresh,
     batchMode, selectedEventIds, expandedTaskCards,
+    selectedTaskLoading, searchItems, searchTotal, searchHasMore, searchLoading, searchLoadingMore,
     // computed
-    canLoad, pendingAgentCount, isSuperAdmin, filterOpts, filtered, byDay, openTasks, calendarScope,
+    canLoad, pendingAgentCount, isSuperAdmin, filterOpts, openTasks, calendarScope,
     hasFilters, statusTotals, toggleStatus, selectedHour, selectHour, hours, dayEvents, latestFirst,
-    detailLoading, isSearch, detailDayEvents, detailDaySummary, searchList,
+    detailLoading, isSearch, detailDayEvents, detailDaySummary,
     selectedTask, selectedTaskEvents, detailMode,
     // helpers
     STATUSES: ALL_STATUSES,
@@ -622,7 +1029,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     initDateState, setStatus, showGate, hideGate, loadData, submitKey, logout,
     clearSearch, selectDay, gotoMonth, setView, navigateCalendar, goToday,
     onSearchInput, clearFilters, setAgentFilter, setProjectFilter,
-    openTask, backToDay, toggleExpand,
+    openTask, backToDay, toggleExpand, loadMoreSearch,
     toggleBatchMode, isEventSelected, setEventSelected, selectAllEvents, exitBatch,
     deleteEvent, deleteTask, batchDeleteSelected,
     loadAgents, openAgentsModal, closeAgentsModal, approveAgent, rejectAgent, revokeAgent, deleteAgent,

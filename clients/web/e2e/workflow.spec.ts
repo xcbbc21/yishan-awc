@@ -35,7 +35,7 @@ test('从任务状态切换到时段，原有批量选择不会跟到新范围',
   await expect(cards).toHaveCount(2);
 });
 
-test('键盘搜索、返回结果、快速清空和项目筛选', async ({ page }) => {
+test('键盘搜索、返回结果、快速清空和 Agent 筛选', async ({ page }) => {
   const input = page.locator('#search-input');
   await page.keyboard.press('/');
   await expect(input).toBeFocused();
@@ -47,7 +47,7 @@ test('键盘搜索、返回结果、快速清空和项目筛选', async ({ page 
   await input.fill('用例');
   await input.press('Escape');
   await expect(page.locator('.task-card')).toHaveCount(2);
-  await page.locator('#project-chips').selectOption('测试');
+  await page.locator('#agent-chips .chip', { hasText: 'Gemini' }).click();
   await expect(page.locator('.task-card')).toHaveCount(1);
   await expect(page.locator('.task-card')).toContainText('检查用例');
   await page.locator('#active-filters button').click();

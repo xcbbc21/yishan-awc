@@ -185,9 +185,21 @@ def bearer_token(authorization):
     return ''
 
 
+_static_keys_raw: str | None = None
+_static_keys_parsed: dict[str, str] = {}
+
+
 def _static_principal(token):
-    keys = json.loads(os.environ.get('YISHAN_AWC_KEYS', '{}'))
-    for name, key in keys.items():
+    global _static_keys_raw, _static_keys_parsed
+    raw = os.environ.get('YISHAN_AWC_KEYS', '{}')
+    if raw != _static_keys_raw:
+        try:
+            parsed = json.loads(raw)
+            _static_keys_parsed = parsed if isinstance(parsed, dict) else {}
+        except ValueError:
+            _static_keys_parsed = {}
+        _static_keys_raw = raw
+    for name, key in _static_keys_parsed.items():
         if key and secrets.compare_digest(token, key):
             if name == 'admin':
                 # 静态 admin 密钥作为超级管理员应急身份
@@ -196,22 +208,41 @@ def _static_principal(token):
     return None
 
 
+def _session_principal_on(c, digest, now_dt, now_iso):
+    row = c.execute(
+        'SELECT s.username AS username, s.expires_at AS expires_at, s.last_seen_at AS last_seen_at, '
+        'u.role AS role, u.is_active AS is_active '
+        'FROM sessions s JOIN users u ON u.username = s.username '
+        'WHERE s.token_hash=? AND s.expires_at > ?',
+        (digest, now_iso),
+    ).fetchone()
+    if not row or not row['is_active']:
+        return None
+    if _should_touch_last_seen(row['last_seen_at'], now_dt):
+        c.execute('UPDATE sessions SET last_seen_at=? WHERE token_hash=?', (now_iso, digest))
+    return Principal(name=row['username'], role=row['role'], auth_type='session', expires_at=row['expires_at'])
+
+
+def _agent_principal_on(c, digest, now_dt):
+    row = c.execute('SELECT * FROM agents WHERE secret_hash=?', (digest,)).fetchone()
+    if not row:
+        return None
+    status = row['status']
+    if status != 'approved':
+        if status == 'pending':
+            raise HTTPException(403, 'Agent pending approval')
+        raise HTTPException(403, 'Agent not in allowlist')
+    if _should_touch_last_seen(row['last_seen_at'], now_dt):
+        c.execute('UPDATE agents SET last_seen_at=? WHERE agent_id=?', (_iso(now_dt), row['agent_id']))
+    return Principal(name=row['agent_name'], role='agent', auth_type='agent', agent_id=row['agent_id'])
+
+
 def _agent_principal(token):
     """按 sha256(token) 查询 agents 白名单。"""
     digest = hash_token(token)
     now_dt = _now()
     with connect() as c:
-        row = c.execute('SELECT * FROM agents WHERE secret_hash=?', (digest,)).fetchone()
-        if not row:
-            return None
-        status = row['status']
-        if status != 'approved':
-            if status == 'pending':
-                raise HTTPException(403, 'Agent pending approval')
-            raise HTTPException(403, 'Agent not in allowlist')
-        if _should_touch_last_seen(row['last_seen_at'], now_dt):
-            c.execute('UPDATE agents SET last_seen_at=? WHERE agent_id=?', (_iso(now_dt), row['agent_id']))
-        return Principal(name=row['agent_name'], role='agent', auth_type='agent', agent_id=row['agent_id'])
+        return _agent_principal_on(c, digest, now_dt)
 
 
 def agent_enrollment_by_secret(token):
@@ -230,16 +261,19 @@ def identity(authorization: str = Header(default='')) -> Principal:
         principal = _static_principal(token)
         if principal:
             return principal
-        principal = _agent_principal(token)
-        if principal:
-            return principal
-        info = session_info(token)
-        if info:
-            return Principal(name=info['username'], role=info['role'], auth_type='session', expires_at=info['expires_at'])
+        digest = hash_token(token)
+        now_dt = _now()
+        now_iso = _iso(now_dt)
+        # 在同一次 SQLite 连接内先校验管理员会话、再校验 Agent 白名单，避免单请求双连库
+        with connect() as c:
+            principal = _session_principal_on(c, digest, now_dt, now_iso)
+            if principal:
+                return principal
+            principal = _agent_principal_on(c, digest, now_dt)
+            if principal:
+                return principal
     if not auth_required():
         return Principal(name='local', role='local', auth_type='local')
-    if token:
-        raise HTTPException(401, 'Invalid credentials')
     raise HTTPException(401, 'Invalid credentials')
 
 
