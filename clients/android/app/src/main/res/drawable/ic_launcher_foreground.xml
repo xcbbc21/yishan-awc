@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist "一" + calendar mark representing Yishan_AWC -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,49h48c2.76,0 5,2.24 5,5s-2.24,5 -5,5H30c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5z" />
+    <path
+        android:fillColor="#C7C2FF"
+        android:pathData="M34,34h12c1.66,0 3,1.34 3,3s-1.34,3 -3,3H34c-1.66,0 -3,-1.34 -3,-3s1.34,-3 3,-3z" />
+    <path
+        android:fillColor="#A5F3D8"
+        android:pathData="M54,68h20c1.66,0 3,1.34 3,3s-1.34,3 -3,3H54c-1.66,0 -3,-1.34 -3,-3s1.34,-3 3,-3z" />
+</vector>
