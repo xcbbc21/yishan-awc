@@ -514,9 +514,8 @@ class YishanApiClient(
             builder.header("If-None-Match", cached.etag)
         }
 
-        val activeClient = clientOverride ?: httpClient
         val response = try {
-            activeClient.newCall(builder.build()).execute()
+            httpClient.newCall(builder.build()).execute()
         } catch (e: IOException) {
             throw ApiException("网络错误：${e.localizedMessage ?: "无法连接服务器"}")
         }
