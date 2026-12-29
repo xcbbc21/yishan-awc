@@ -195,3 +195,96 @@ export interface AdminUserItem {
   created_at: string;
   updated_at: string;
 }
+
+export type SearchMode = 'keyword' | 'semantic';
+export type AdminModalSection = 'agents' | 'users' | 'llm';
+export type LlmProtocol = 'openai_compatible' | 'anthropic' | 'gemini';
+
+export interface LlmProviderItem {
+  id: string;
+  name: string;
+  protocol: LlmProtocol;
+  base_url: string;
+  model: string;
+  has_api_key: boolean;
+  api_key_masked: string;
+  extra_headers: Record<string, string>;
+  timeout_seconds: number;
+  is_default: boolean;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LlmProviderCreatePayload {
+  name: string;
+  protocol: LlmProtocol;
+  base_url: string;
+  model: string;
+  api_key?: string;
+  extra_headers?: Record<string, string>;
+  timeout_seconds?: number;
+  is_default?: boolean;
+  enabled?: boolean;
+}
+
+export interface LlmProviderPatchPayload {
+  name?: string;
+  protocol?: LlmProtocol;
+  base_url?: string;
+  model?: string;
+  api_key?: string;
+  extra_headers?: Record<string, string>;
+  timeout_seconds?: number;
+  is_default?: boolean;
+  enabled?: boolean;
+}
+
+export interface LlmProviderTestPayload {
+  provider_id?: string | null;
+  protocol?: LlmProtocol | null;
+  base_url?: string | null;
+  model?: string | null;
+  api_key?: string | null;
+  extra_headers?: Record<string, string> | null;
+  timeout_seconds?: number | null;
+}
+
+export interface LlmProviderTestResult {
+  ok: boolean;
+  latency_ms: number;
+  model: string;
+  reply_preview: string;
+  error: string | null;
+}
+
+export interface SemanticInterpretedFilters {
+  date_from: string | null;
+  date_to: string | null;
+  agent: string | null;
+  status: string | null;
+  keywords: string[];
+  intent_summary: string;
+}
+
+export interface SemanticSearchItem {
+  task_id: string;
+  score: number;
+  reason: string;
+  task: TaskItem | null;
+  latest_event: WorkEvent;
+  matched_event_count: number;
+}
+
+export interface SemanticSearchResponse {
+  query: string;
+  provider_id: string;
+  provider_name: string;
+  model: string;
+  answer: string;
+  interpreted_filters: SemanticInterpretedFilters;
+  total: number;
+  items: SemanticSearchItem[];
+  latency_ms: number;
+  mode: 'single_pass' | 'two_stage' | 'empty';
+}

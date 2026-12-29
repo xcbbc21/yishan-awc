@@ -12,8 +12,16 @@ import com.yishan.awc.data.model.CalendarViewMode
 import com.yishan.awc.data.model.CalendarWindowDay
 import com.yishan.awc.data.model.CountedOption
 import com.yishan.awc.data.model.HealthInfo
+import com.yishan.awc.data.model.LlmProviderCreateRequest
+import com.yishan.awc.data.model.LlmProviderItem
+import com.yishan.awc.data.model.LlmProviderPatchRequest
+import com.yishan.awc.data.model.LlmProviderTestRequest
+import com.yishan.awc.data.model.LlmProviderTestResponse
 import com.yishan.awc.data.model.MonthCell
 import com.yishan.awc.data.model.OpenTaskItem
+import com.yishan.awc.data.model.SearchMode
+import com.yishan.awc.data.model.SemanticSearchRequest
+import com.yishan.awc.data.model.SemanticSearchResponse
 import com.yishan.awc.data.model.TaskGroup
 import com.yishan.awc.data.model.TaskItem
 import com.yishan.awc.data.model.TaskStatus
@@ -88,12 +96,33 @@ data class MainUiState(
     val expandedTaskIds: Set<String> = emptySet(),
 
     // Search
+    val searchMode: SearchMode = SearchMode.KEYWORD,
     val searchInput: String = "",
     val searchItems: List<CalendarSearchItem> = emptyList(),
     val searchTotal: Int = 0,
     val searchHasMore: Boolean = false,
     val searchLoading: Boolean = false,
     val searchLoadingMore: Boolean = false,
+
+    // AI Semantic Search
+    val semanticInput: String = "",
+    val semanticLoading: Boolean = false,
+    val semanticError: String = "",
+    val semanticResult: SemanticSearchResponse? = null,
+    val selectedProviderId: String? = null,
+
+    // LLM Providers Management
+    val llmProviders: List<LlmProviderItem> = emptyList(),
+    val llmProvidersLoading: Boolean = false,
+    val llmProvidersError: String = "",
+    val llmBusyId: String? = null,
+    val llmTesting: Boolean = false,
+    val llmCardTestResults: Map<String, LlmProviderTestResponse> = emptyMap(),
+    val llmFormTestResult: LlmProviderTestResponse? = null,
+    val llmSheetOpen: Boolean = false,
+    val llmEditingProvider: LlmProviderItem? = null,
+    val llmSaving: Boolean = false,
+    val llmFormError: String = "",
 
     // Task detail overlay
     val selectedTaskId: String? = null,
@@ -112,6 +141,19 @@ data class MainUiState(
 ) {
     val isSuperAdmin: Boolean
         get() = userRole == "super_admin" || !authRequired
+
+    val enabledLlmProviders: List<LlmProviderItem>
+        get() = llmProviders.filter { it.enabled }
+
+    val activeLlmProvider: LlmProviderItem?
+        get() {
+            val enabled = enabledLlmProviders
+            if (enabled.isEmpty()) return null
+            if (!selectedProviderId.isNullOrBlank()) {
+                enabled.firstOrNull { it.id == selectedProviderId }?.let { return it }
+            }
+            return enabled.firstOrNull { it.isDefault } ?: enabled.first()
+        }
 
     val pendingAgentCount: Int
         get() = agents.count { it.status == "pending" }
@@ -232,6 +274,7 @@ class MainViewModel(private val repo: YishanRepository) : ViewModel() {
                     )
                 }
                 loadAll(force = true)
+                loadLlmProviders(silent = true)
                 startAutoRefreshLoop()
                 return
             }
@@ -249,6 +292,7 @@ class MainViewModel(private val repo: YishanRepository) : ViewModel() {
                 }
                 loadAll(force = true)
                 loadAgents(silent = true)
+                loadLlmProviders(silent = true)
                 startAutoRefreshLoop()
             } else {
                 _uiState.update {
@@ -340,6 +384,7 @@ class MainViewModel(private val repo: YishanRepository) : ViewModel() {
                         )
                     }
                     loadAll(force = true)
+                    loadLlmProviders(silent = true)
                     startAutoRefreshLoop()
                     return@launch
                 }
@@ -375,6 +420,7 @@ class MainViewModel(private val repo: YishanRepository) : ViewModel() {
                 }
                 loadAll(force = true)
                 loadAgents(silent = true)
+                loadLlmProviders(silent = true)
                 startAutoRefreshLoop()
             } catch (e: ApiException) {
                 _uiState.update {
@@ -410,8 +456,27 @@ class MainViewModel(private val repo: YishanRepository) : ViewModel() {
 
     fun selectTab(tab: MainTab) {
         _uiState.update { it.copy(currentTab = tab) }
-        if (tab == MainTab.MANAGE && _uiState.value.agents.isEmpty()) {
-            loadAgents(silent = false)
+        if (tab == MainTab.MANAGE) {
+            if (_uiState.value.agents.isEmpty()) loadAgents(silent = false)
+            if (_uiState.value.llmProviders.isEmpty()) loadLlmProviders(silent = false)
+        }
+        if (tab == MainTab.SEARCH && _uiState.value.llmProviders.isEmpty()) {
+            loadLlmProviders(silent = true)
+        }
+    }
+
+    fun openLlmManageAndCreate() {
+        _uiState.update {
+            it.copy(
+                currentTab = MainTab.MANAGE,
+                llmEditingProvider = null,
+                llmFormError = "",
+                llmFormTestResult = null,
+                llmSheetOpen = true
+            )
+        }
+        if (_uiState.value.llmProviders.isEmpty()) {
+            loadLlmProviders(silent = false)
         }
     }
 
@@ -1021,6 +1086,323 @@ class MainViewModel(private val repo: YishanRepository) : ViewModel() {
                 showSnackbar(successMsg)
             } catch (e: ApiException) {
                 _uiState.update { it.copy(agentsBusyId = null, agentsError = e.message) }
+                if (e.isAuthError) handleApiError(e)
+            }
+        }
+    }
+
+    // ---------------- AI Semantic Search & LLM Providers ----------------
+
+    fun setSearchMode(mode: SearchMode) {
+        _uiState.update { state ->
+            val seededInput = if (mode == SearchMode.SEMANTIC && state.semanticInput.isBlank() && state.searchInput.isNotBlank()) {
+                state.searchInput.trim()
+            } else {
+                state.semanticInput
+            }
+            state.copy(searchMode = mode, semanticInput = seededInput)
+        }
+        if (mode == SearchMode.SEMANTIC && _uiState.value.llmProviders.isEmpty()) {
+            loadLlmProviders(silent = true)
+        }
+    }
+
+    fun onSemanticInputChanged(raw: String) {
+        _uiState.update { it.copy(semanticInput = raw) }
+    }
+
+    fun clearSemanticSearch() {
+        _uiState.update {
+            it.copy(
+                semanticInput = "",
+                semanticError = "",
+                semanticResult = null,
+                semanticLoading = false
+            )
+        }
+    }
+
+    fun selectSemanticProvider(providerId: String) {
+        _uiState.update { it.copy(selectedProviderId = providerId) }
+        val lastQuery = _uiState.value.semanticResult?.query
+        if (!lastQuery.isNullOrBlank()) {
+            runSemanticSearch(lastQuery)
+        }
+    }
+
+    fun runSemanticSearch(queryOverride: String? = null) {
+        val state = _uiState.value
+        if (!state.isAuthenticated) return
+        val q = (queryOverride ?: state.semanticInput).trim()
+        if (q.isEmpty()) {
+            _uiState.update { it.copy(semanticError = "请输入自然语言问题后再查询") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    searchMode = SearchMode.SEMANTIC,
+                    semanticInput = q,
+                    semanticLoading = true,
+                    semanticError = ""
+                )
+            }
+            try {
+                val res = repo.semanticSearch(
+                    serverUrl = state.serverUrl,
+                    token = state.token,
+                    payload = SemanticSearchRequest(
+                        query = q,
+                        providerId = state.activeLlmProvider?.id,
+                        agent = state.filters.agent,
+                        project = state.filters.project,
+                        status = state.filters.status?.apiValue,
+                        limit = 20
+                    )
+                )
+                _uiState.update {
+                    it.copy(
+                        semanticLoading = false,
+                        semanticResult = res,
+                        semanticError = ""
+                    )
+                }
+            } catch (e: ApiException) {
+                if (e.isAuthError) {
+                    handleApiError(e)
+                } else {
+                    _uiState.update { it.copy(semanticLoading = false, semanticError = e.message) }
+                }
+            }
+        }
+    }
+
+    fun loadLlmProviders(silent: Boolean = false) {
+        val state = _uiState.value
+        if (!state.isAuthenticated) return
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(llmProvidersLoading = true, llmProvidersError = "") }
+            }
+            try {
+                val list = repo.listLlmProviders(state.serverUrl, state.token)
+                _uiState.update { cur ->
+                    val keptSelected = cur.selectedProviderId?.takeIf { id ->
+                        list.any { it.id == id && it.enabled }
+                    }
+                    cur.copy(
+                        llmProviders = list,
+                        selectedProviderId = keptSelected,
+                        llmProvidersLoading = false,
+                        llmProvidersError = ""
+                    )
+                }
+            } catch (e: ApiException) {
+                if (e.isAuthError) {
+                    handleApiError(e)
+                } else if (!silent) {
+                    _uiState.update { it.copy(llmProvidersLoading = false, llmProvidersError = e.message) }
+                } else {
+                    _uiState.update { it.copy(llmProvidersLoading = false) }
+                }
+            }
+        }
+    }
+
+    fun openLlmCreateSheet() {
+        _uiState.update {
+            it.copy(
+                llmEditingProvider = null,
+                llmFormError = "",
+                llmFormTestResult = null,
+                llmSheetOpen = true
+            )
+        }
+    }
+
+    fun openLlmEditSheet(item: LlmProviderItem) {
+        _uiState.update {
+            it.copy(
+                llmEditingProvider = item,
+                llmFormError = "",
+                llmFormTestResult = null,
+                llmSheetOpen = true
+            )
+        }
+    }
+
+    fun closeLlmSheet() {
+        _uiState.update {
+            it.copy(
+                llmSheetOpen = false,
+                llmEditingProvider = null,
+                llmFormError = "",
+                llmFormTestResult = null,
+                llmTesting = false
+            )
+        }
+    }
+
+    fun testLlmForm(request: LlmProviderTestRequest) {
+        val state = _uiState.value
+        if (!state.isAuthenticated || state.llmTesting) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(llmTesting = true, llmFormError = "", llmFormTestResult = null) }
+            try {
+                val res = repo.testLlmProvider(state.serverUrl, state.token, request)
+                _uiState.update { it.copy(llmTesting = false, llmFormTestResult = res) }
+            } catch (e: ApiException) {
+                if (e.isAuthError) {
+                    handleApiError(e)
+                } else {
+                    _uiState.update { it.copy(llmTesting = false, llmFormError = e.message) }
+                }
+            }
+        }
+    }
+
+    fun saveLlmProvider(
+        editingId: String?,
+        name: String,
+        protocol: String,
+        baseUrl: String,
+        model: String,
+        apiKey: String?,
+        timeoutSeconds: Int,
+        isDefault: Boolean,
+        enabled: Boolean
+    ) {
+        val state = _uiState.value
+        if (!state.isAuthenticated || state.llmSaving) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(llmSaving = true, llmFormError = "") }
+            try {
+                if (editingId == null) {
+                    repo.createLlmProvider(
+                        state.serverUrl,
+                        state.token,
+                        LlmProviderCreateRequest(
+                            name = name.trim(),
+                            protocol = protocol,
+                            baseUrl = baseUrl.trim(),
+                            model = model.trim(),
+                            apiKey = apiKey.orEmpty().trim(),
+                            timeoutSeconds = timeoutSeconds.coerceIn(5, 180),
+                            isDefault = isDefault,
+                            enabled = enabled
+                        )
+                    )
+                    showSnackbar("已添加模型配置「${name.trim()}」")
+                } else {
+                    repo.patchLlmProvider(
+                        state.serverUrl,
+                        state.token,
+                        editingId,
+                        LlmProviderPatchRequest(
+                            name = name.trim(),
+                            protocol = protocol,
+                            baseUrl = baseUrl.trim(),
+                            model = model.trim(),
+                            apiKey = apiKey,
+                            timeoutSeconds = timeoutSeconds.coerceIn(5, 180),
+                            isDefault = isDefault,
+                            enabled = enabled
+                        )
+                    )
+                    showSnackbar("已更新模型配置「${name.trim()}」")
+                }
+                _uiState.update {
+                    it.copy(
+                        llmSaving = false,
+                        llmSheetOpen = false,
+                        llmEditingProvider = null,
+                        llmFormTestResult = null
+                    )
+                }
+                loadLlmProviders(silent = false)
+            } catch (e: ApiException) {
+                if (e.isAuthError) {
+                    handleApiError(e)
+                } else {
+                    _uiState.update { it.copy(llmSaving = false, llmFormError = e.message) }
+                }
+            }
+        }
+    }
+
+    fun testLlmProviderCard(providerId: String) {
+        val state = _uiState.value
+        if (!state.isAuthenticated || state.llmBusyId != null) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    llmBusyId = providerId,
+                    llmCardTestResults = it.llmCardTestResults - providerId
+                )
+            }
+            try {
+                val res = repo.testLlmProvider(
+                    state.serverUrl,
+                    state.token,
+                    LlmProviderTestRequest(providerId = providerId)
+                )
+                _uiState.update {
+                    it.copy(
+                        llmBusyId = null,
+                        llmCardTestResults = it.llmCardTestResults + (providerId to res)
+                    )
+                }
+            } catch (e: ApiException) {
+                if (e.isAuthError) {
+                    handleApiError(e)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            llmBusyId = null,
+                            llmCardTestResults = it.llmCardTestResults + (
+                                providerId to LlmProviderTestResponse(ok = false, error = e.message)
+                                )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun setDefaultLlmProvider(providerId: String) {
+        val state = _uiState.value
+        if (!state.isAuthenticated || state.llmBusyId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(llmBusyId = providerId, llmProvidersError = "") }
+            try {
+                val updated = repo.setDefaultLlmProvider(state.serverUrl, state.token, providerId)
+                _uiState.update { it.copy(llmBusyId = null) }
+                showSnackbar("已将「${updated.name}」设为默认模型")
+                loadLlmProviders(silent = true)
+            } catch (e: ApiException) {
+                _uiState.update { it.copy(llmBusyId = null, llmProvidersError = e.message) }
+                if (e.isAuthError) handleApiError(e)
+            }
+        }
+    }
+
+    fun deleteLlmProvider(providerId: String) {
+        val state = _uiState.value
+        if (!state.isAuthenticated || state.llmBusyId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(llmBusyId = providerId, llmProvidersError = "") }
+            try {
+                repo.deleteLlmProvider(state.serverUrl, state.token, providerId)
+                _uiState.update {
+                    it.copy(
+                        llmBusyId = null,
+                        llmCardTestResults = it.llmCardTestResults - providerId
+                    )
+                }
+                showSnackbar("已删除模型配置")
+                loadLlmProviders(silent = true)
+            } catch (e: ApiException) {
+                _uiState.update { it.copy(llmBusyId = null, llmProvidersError = e.message) }
                 if (e.isAuthError) handleApiError(e)
             }
         }

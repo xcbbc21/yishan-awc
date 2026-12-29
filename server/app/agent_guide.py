@@ -10,11 +10,25 @@ from urllib.parse import urlsplit
 from .config import APP_VERSION, SERVICE_NAME, auth_required
 
 
+def configured_public_url() -> str:
+    """读取部署时显式配置的 YISHAN_AWC_PUBLIC_URL。"""
+    return (os.getenv('YISHAN_AWC_PUBLIC_URL') or '').strip().rstrip('/')
+
+
 def public_base_url(request_base_url: str) -> str:
     """优先使用部署时写入的 YISHAN_AWC_PUBLIC_URL，否则退回到请求地址。"""
-    configured = (os.getenv('YISHAN_AWC_PUBLIC_URL') or '').strip().rstrip('/')
+    configured = configured_public_url()
     base = configured or (request_base_url or '').strip().rstrip('/')
     return base or 'http://127.0.0.1:8765'
+
+
+def fallback_base_url(primary_base_url: str = '') -> str:
+    """读取可选的备选地址 YISHAN_AWC_FALLBACK_URL（例如保留的 HTTP + IP 地址）。"""
+    configured = (os.getenv('YISHAN_AWC_FALLBACK_URL') or '').strip().rstrip('/')
+    primary = (primary_base_url or '').strip().rstrip('/')
+    if not configured or (primary and configured == primary):
+        return ''
+    return configured
 
 
 def _split_base(base: str) -> dict:
@@ -27,8 +41,11 @@ def _split_base(base: str) -> dict:
     return {'scheme': scheme, 'host': host, 'port': port}
 
 
-def render_agent_guide(base_url: str) -> str:
+def render_agent_guide(base_url: str, fallback_url: str = '') -> str:
     base = (base_url or '').strip().rstrip('/')
+    fallback = (fallback_url or '').strip().rstrip('/')
+    if fallback == base:
+        fallback = ''
     auth_on = auth_required()
     parts = _split_base(base)
     host = parts['host']
@@ -51,6 +68,11 @@ def render_agent_guide(base_url: str) -> str:
         'approval': 'registration_approval' if auth_on else 'none',
         'static_token_supported': auth_on,
         'insecure_http': scheme == 'http',
+        'preferred_scheme': 'https' if auth_on else 'http',
+        'connection_strategy': 'https_preferred_http_fallback' if auth_on else 'local_loopback',
+        'fallback_base_url': fallback or None,
+        'fallback_onboarding_url': f'{fallback}/agent-onboarding.md' if fallback else None,
+        'fallback_events_url': f'{fallback}/api/v1/events' if fallback else None,
         'auto_report_required': True,
         'recommended_client_dir': '~/yishan-awc',
         'client_scripts': {
@@ -74,17 +96,75 @@ def render_agent_guide(base_url: str) -> str:
             f'python3 scripts/onboard.py --mode cloud --host {host}{cloud_port_arg} --scheme {scheme}{insecure_arg} \\\n'
             f'  --agent <AGENT_NAME> --label <INSTANCE_LABEL> --auth token --token-stdin --yes --json'
         )
-        http_warning = ''
-        if scheme == 'http':
-            http_warning = (
+        if scheme == 'https':
+            primary_mode_note = (
+                '- **接入策略（首选 HTTPS，备选 HTTP + IP）**：本实例已启用 **HTTPS + 域名**（首选推荐模式），'
+                '网页、API、接入指引与下方接入命令均统一使用 HTTPS 加密传输。\n'
+            )
+            if fallback:
+                primary_mode_note += (
+                    f'- **备选入口保留**：为兼容内网环境或历史客户端，本实例同时保留了 **HTTP + IP** 备选地址 `{fallback}`；'
+                    'HTTP 为明文传输，仅建议内网或临时兼容使用，有 HTTPS 条件时请始终优先使用 HTTPS + 域名。\n'
+                )
+            else:
+                primary_mode_note += (
+                    '- **备选方案保留**：对于无域名或无证书的内网部署，Yishan_AWC 仍长期保留 **HTTP + IP** 备选接入模式'
+                    '（部署与接入时加上 `--scheme http --port 80 --allow-insecure-http` 即可）。\n'
+                )
+            primary_heading = '首选方式（HTTPS + 域名，推荐）'
+        else:
+            primary_mode_note = (
+                '- **接入策略（首选 HTTPS，备选 HTTP + IP）**：公网场景首选 **HTTPS + 域名**；'
+                '当前实例采用的是 **HTTP + IP 备选模式**（适合内网或暂未配置证书的环境，该模式长期保留不废弃）。\n'
                 '- 当前实例使用 **HTTP + IP 明文模式**（没有 HTTPS 证书）：管理员密码、会话 Token 与 Agent 密钥'
-                '会在网络中明文传输，仅建议内网或测试环境使用；正式公网部署请改用 HTTPS 域名。\n'
+                '会在网络中明文传输，仅建议内网或测试环境使用；正式公网部署建议新增 HTTPS + 域名（可同时保留 HTTP + IP 作为备选）。\n'
                 '- HTTP 模式下 Agent 接入命令已自动附带 `--allow-insecure-http`，这是 `onboard.py` 对非回环 HTTP 地址的显式放行要求。\n'
             )
+            primary_heading = '当前实例方式（备选方案：HTTP + IP）'
+
+        fallback_section = ''
+        if scheme == 'https' and fallback:
+            fb = _split_base(fallback)
+            fb_insecure_arg = ' --allow-insecure-http' if fb['scheme'] == 'http' else ''
+            fb_onboard_cmd = (
+                f"python3 scripts/onboard.py --mode cloud --host {fb['host']} --port {fb['port']} --scheme {fb['scheme']}{fb_insecure_arg} \\\n"
+                f'  --agent <AGENT_NAME> --label <INSTANCE_LABEL> --yes --json --wait'
+            )
+            fallback_section = f"""
+### 3.1 备选方式（HTTP + IP，内网 / 旧客户端兼容）
+
+> 若当前环境无法访问 HTTPS 或需要兼容既有 HTTP + IP 接入方式，可使用以下备选地址与命令（HTTP 为明文传输，请优先选择上面的 HTTPS + 域名方式）：
+
+- 备选接入说明：`{fallback}/agent-onboarding.md`
+- 备选下载命令：
+
+```bash
+python3 -c "import pathlib,urllib.request; d=pathlib.Path.home()/'yishan-awc'; (d/'scripts').mkdir(parents=True,exist_ok=True); [urllib.request.urlretrieve(u,d/p) for u,p in [('{fallback}/api/v1/client/onboard.py','scripts/onboard.py'),('{fallback}/api/v1/client/agent_cli.py','agent_cli.py'),('{fallback}/api/v1/client/mcp_server.py','mcp_server.py')]]"
+```
+
+- 备选接入命令：
+
+```bash
+{fb_onboard_cmd}
+```
+"""
+        elif scheme == 'https':
+            fallback_section = """
+### 3.1 备选方式（HTTP + IP，内网 / 无证书环境）
+
+> 正式公网请始终优先使用上方的 **HTTPS + 域名** 方式。若部署在内网且无 TLS 证书，Yishan_AWC 仍保留 **HTTP + IP** 备选模式：服务端使用 `--scheme http --port 80` 部署，客户端接入时使用 `--scheme http --port 80 --allow-insecure-http`。
+"""
+        else:
+            fallback_section = """
+### 3.1 升级为首选方式（HTTPS + 域名，可选）
+
+> 当前实例为 **HTTP + IP** 备选模式（内网可直接继续使用，无需废弃）。若后续绑定域名并配置好 TLS 证书，可将服务端 `YISHAN_AWC_PUBLIC_URL` 切换为 `https://你的域名`（并可选将原 HTTP + IP 地址填入 `YISHAN_AWC_FALLBACK_URL` 保留兼容），新接入 Agent 使用 `--scheme https --port 443`（无需 `--allow-insecure-http`）。
+"""
+
         auth_section = f"""## 2. 认证与登录方式
 
 - 本实例已开启认证：**管理员密码登录 + Agent 注册审批制**。
-{http_warning}- 网页/管理端登录：使用部署时设置的管理员账号（普通管理员或超级管理员）和密码，登录成功后获得会话 Token。
+{primary_mode_note}- 网页/管理端登录：使用部署时设置的管理员账号（普通管理员或超级管理员）和密码，登录成功后获得会话 Token。
 - Agent 接入：采用 **注册申请 → 人类管理员审批** 流程，不依赖静态密钥：
   1. Agent 调用 `POST {base}/api/v1/agents/enroll` 提交自身名称、实例标签和密钥摘要，状态为 `pending`；
   2. **审批红线（严禁自批）**：提交申请得到 `pending` 后，Agent **必须停下来提示人类管理员在网页「系统管理 → Agent 准入」中批准**；严禁 Agent 自行 SSH 登录服务端、读取 `yishan_awc.env` / `keys.json` 或代管理员运行 `admin_cli.py approve` 自批；
@@ -92,7 +172,7 @@ def render_agent_guide(base_url: str) -> str:
   4. 管理员可随时 `reject` / `revoke`，吊销后 Agent 立即无法上报（HTTP 403）。
 - 兼容项：管理员也可以发放 `keys.json` 中的静态 Token，Agent 通过 `--auth token` 接入（静态 Token 仍受服务端认证保护）。
 
-## 3. 获取客户端脚本与接入命令模板（Windows / macOS / Linux 通用）
+## 3. 获取客户端脚本与接入命令模板（{primary_heading}）
 
 客户端脚本均为纯 Python 标准库实现，零第三方依赖，且可直接从当前服务端下载（无需访问 GitHub）：
 
@@ -119,6 +199,7 @@ python3 scripts/onboard.py --verify
 ```bash
 {token_cmd}
 ```
+{fallback_section}
 
 ## 4. 自动上报规则与持久化落点（接入后必做）
 
@@ -266,6 +347,15 @@ python3 scripts/onboard.py --uninstall
 3. **本地服务端**：本地部署免认证，没有 Agent 白名单记录需要清理；如需停止本地 API，运行 `python3 scripts/deploy.py --mode local --stop`。
 """
 
+    strategy_rows = ''
+    if auth_on:
+        strategy_rows = '\n| 接入策略 strategy | 首选 HTTPS + 域名（推荐）；无 HTTPS / 内网环境备选 HTTP + IP |'
+        if fallback:
+            strategy_rows += (
+                f'\n| 备选地址 fallback_url | `{fallback}` |'
+                f'\n| 备选接入说明 fallback_onboarding_url | `{fallback}/agent-onboarding.md` |'
+            )
+
     return f"""# Yishan_AWC Agent 接入说明（服务端自动生成）
 
 > 本文件由服务端根据当前实例配置生成，只包含公开的连接信息与接入步骤，**不包含任何密码、Token 或密钥**。
@@ -285,7 +375,7 @@ python3 scripts/onboard.py --uninstall
 | 健康检查 health_url | `{base}/health` |
 | 事件上报 events_url | `{base}/api/v1/events` |
 | 白名单申请 enroll_url | `{base}/api/v1/agents/enroll` |
-| 接入验收 approval | `{'registration_approval' if auth_on else 'none'}` |
+| 接入验收 approval | `{'registration_approval' if auth_on else 'none'}` |{strategy_rows}
 
 机器可读信息（Agent 可直接解析此 JSON 块）：
 
@@ -298,14 +388,19 @@ python3 scripts/onboard.py --uninstall
 """
 
 
-def render_agent_guide_json(base_url: str) -> dict:
+def render_agent_guide_json(base_url: str, fallback_url: str = '') -> dict:
     """返回给测试或调试使用的结构化接入信息（不含敏感字段）。"""
     auth_on = auth_required()
     base = (base_url or '').strip().rstrip('/')
+    fallback = (fallback_url or '').strip().rstrip('/')
+    if fallback == base:
+        fallback = ''
     return {
         'service': SERVICE_NAME,
         'version': APP_VERSION,
         'base_url': base,
         'auth_required': auth_on,
         'onboarding_url': f'{base}/agent-onboarding.md',
+        'fallback_url': fallback or None,
+        'fallback_onboarding_url': f'{fallback}/agent-onboarding.md' if fallback else None,
     }

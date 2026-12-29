@@ -1,6 +1,9 @@
 package com.yishan.awc.data.remote
 
 import com.yishan.awc.data.model.CalendarFilterParams
+import com.yishan.awc.data.model.LlmProviderCreateRequest
+import com.yishan.awc.data.model.LlmProviderTestRequest
+import com.yishan.awc.data.model.SemanticSearchRequest
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -125,5 +128,94 @@ class YishanApiClientTest {
         val agent = client.approveAgent(baseUrl, "tok_admin", "a1")
         assertEquals("approved", agent.status)
         assertEquals("Antigravity", agent.agentName)
+    }
+
+    @Test
+    fun llmProvidersCrudAndSemanticSearchDecodeCorrectly() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setBody(
+                    """
+                    {
+                      "id": "p1",
+                      "name": "DeepSeek",
+                      "protocol": "openai_compatible",
+                      "base_url": "https://api.deepseek.com/v1",
+                      "model": "deepseek-chat",
+                      "has_api_key": true,
+                      "api_key_masked": "sk-1****abcd",
+                      "extra_headers": {},
+                      "timeout_seconds": 35,
+                      "is_default": true,
+                      "enabled": true,
+                      "created_at": "2026-12-29T04:00:00Z",
+                      "updated_at": "2026-12-29T04:00:00Z"
+                    }
+                    """.trimIndent()
+                )
+        )
+        val created = client.createLlmProvider(
+            baseUrl,
+            "tok_admin",
+            LlmProviderCreateRequest(
+                name = "DeepSeek",
+                protocol = "openai_compatible",
+                baseUrl = "https://api.deepseek.com/v1",
+                model = "deepseek-chat",
+                apiKey = "sk-123456abcd"
+            )
+        )
+        assertEquals("p1", created.id)
+        assertTrue(created.hasApiKey)
+        assertEquals("sk-1****abcd", created.apiKeyMasked)
+        val createReq = server.takeRequest()
+        assertEquals("/api/v1/llm/providers", createReq.path)
+        assertEquals("POST", createReq.method)
+        assertEquals("Bearer tok_admin", createReq.getHeader("Authorization"))
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"ok":true,"latency_ms":215,"model":"deepseek-chat","reply_preview":"OK","error":null}""")
+        )
+        val testRes = client.testLlmProvider(baseUrl, "tok_admin", LlmProviderTestRequest(providerId = "p1"))
+        assertTrue(testRes.ok)
+        assertEquals(215, testRes.latencyMs)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "query": "上周证书续期",
+                      "provider_id": "p1",
+                      "provider_name": "DeepSeek",
+                      "model": "deepseek-chat",
+                      "answer": "共找到 1 项已完成任务。",
+                      "interpreted_filters": {"date_from":"2026-12-20","date_to":"2026-12-27","keywords":["证书","HTTPS"],"intent_summary":"查证书续期"},
+                      "total": 1,
+                      "items": [
+                        {
+                          "task_id": "t1",
+                          "score": 95,
+                          "reason": "标题与成果均提到 SSL 证书续签",
+                          "task": {"task_id":"t1","status":"completed","occurred_at":"2026-12-22T02:00:00Z","title":"域名证书续期","summary":"已完成"},
+                          "latest_event": {"task_id":"t1","event_id":"e1","event_type":"finished","status":"completed","occurred_at":"2026-12-22T02:00:00Z","title":"域名证书续期","summary":"完成续签"},
+                          "matched_event_count": 2
+                        }
+                      ],
+                      "latency_ms": 840,
+                      "mode": "single_pass"
+                    }
+                    """.trimIndent()
+                )
+        )
+        val semRes = client.semanticSearch(baseUrl, "tok_admin", SemanticSearchRequest(query = "上周证书续期", providerId = "p1"))
+        assertEquals(1, semRes.total)
+        assertEquals(95, semRes.items[0].score)
+        assertEquals("single_pass", semRes.mode)
+        assertEquals("2026-12-20", semRes.interpretedFilters.dateFrom)
     }
 }

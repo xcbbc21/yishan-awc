@@ -4,6 +4,8 @@ import type { components } from './schema';
 import type {
   AdminRole, AdminUserItem, AgentRecord, AgentStatus, AuthMeResult,
   CalendarDayResponse, CalendarOverviewResponse, CalendarSearchResponse, CalendarWindowResponse,
+  LlmProviderCreatePayload, LlmProviderItem, LlmProviderPatchPayload,
+  LlmProviderTestPayload, LlmProviderTestResult, SemanticSearchResponse,
   TaskItem, TaskStatus, WorkEvent,
 } from '../types';
 
@@ -16,6 +18,10 @@ export interface HealthInfo {
   version: string;
   schema_version: number;
   auth_required: boolean;
+  public_url?: string | null;
+  onboarding_url?: string | null;
+  fallback_url?: string | null;
+  fallback_onboarding_url?: string | null;
 }
 
 export interface DeleteEventResult {
@@ -335,6 +341,52 @@ export const api = {
   revokeAllSessions(token: string): Promise<{ ok: boolean; revoked: number }> {
     return request<{ ok: boolean; revoked: number }>('/api/v1/admin/sessions/revoke-all', {
       method: 'POST', token, prefix: '吊销会话失败：',
+    });
+  },
+  listLlmProviders(token: string): Promise<LlmProviderItem[]> {
+    return request<LlmProviderItem[]>('/api/v1/llm/providers', {
+      token, prefix: '加载 AI 模型配置失败：',
+    });
+  },
+  createLlmProvider(token: string, payload: LlmProviderCreatePayload): Promise<LlmProviderItem> {
+    return request<LlmProviderItem>('/api/v1/llm/providers', {
+      method: 'POST', token, body: payload, prefix: '创建模型配置失败：',
+    });
+  },
+  patchLlmProvider(token: string, providerId: string, payload: LlmProviderPatchPayload): Promise<LlmProviderItem> {
+    return request<LlmProviderItem>(`/api/v1/llm/providers/${encodeURIComponent(providerId)}`, {
+      method: 'PATCH', token, body: payload, prefix: '更新模型配置失败：',
+    });
+  },
+  deleteLlmProvider(token: string, providerId: string): Promise<{ ok: boolean; id: string }> {
+    return request<{ ok: boolean; id: string }>(`/api/v1/llm/providers/${encodeURIComponent(providerId)}`, {
+      method: 'DELETE', token, prefix: '删除模型配置失败：',
+    });
+  },
+  setDefaultLlmProvider(token: string, providerId: string): Promise<LlmProviderItem> {
+    return request<LlmProviderItem>(`/api/v1/llm/providers/${encodeURIComponent(providerId)}/default`, {
+      method: 'POST', token, prefix: '切换默认模型失败：',
+    });
+  },
+  testLlmProvider(token: string, payload: LlmProviderTestPayload): Promise<LlmProviderTestResult> {
+    return request<LlmProviderTestResult>('/api/v1/llm/providers/test', {
+      method: 'POST', token, body: payload, prefix: '测试连通性失败：',
+    });
+  },
+  semanticSearch(
+    token: string,
+    payload: CalendarFilterParams & { query: string; provider_id?: string | null; limit?: number },
+  ): Promise<SemanticSearchResponse> {
+    const body = {
+      query: payload.query.trim(),
+      provider_id: payload.provider_id || undefined,
+      agent: payload.agent && payload.agent !== 'all' ? payload.agent : undefined,
+      project: payload.project && payload.project !== 'all' ? payload.project : undefined,
+      status: payload.status && payload.status !== 'all' ? payload.status : undefined,
+      limit: payload.limit ?? 20,
+    };
+    return request<SemanticSearchResponse>('/api/v1/calendar/semantic-search', {
+      method: 'POST', token, body, prefix: 'AI 语义查询失败：',
     });
   },
 };

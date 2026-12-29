@@ -364,6 +364,9 @@ def deploy_cloud_docker(args, install_dir, public_url, host, json_mode=False):
     ensure_keys_file(install_dir / 'keys.json')
 
     site = host if scheme == 'https' else f'http://{host}'
+    fallback_url = (getattr(args, 'fallback_url', None) or existing.get('YISHAN_AWC_FALLBACK_URL') or '').strip().rstrip('/')
+    if fallback_url == public_url:
+        fallback_url = ''
     values = {
         'YISHAN_AWC_SITE': site,
         'YISHAN_AWC_PUBLIC_URL': public_url,
@@ -372,6 +375,18 @@ def deploy_cloud_docker(args, install_dir, public_url, host, json_mode=False):
         'YISHAN_AWC_SUPERADMIN_PASSWORD': sa_pw,
         'YISHAN_AWC_SESSION_DAYS': str(session_days),
     }
+    if fallback_url:
+        values['YISHAN_AWC_FALLBACK_URL'] = fallback_url
+    if existing.get('YISHAN_AWC_ALLOWED_HOSTS'):
+        values['YISHAN_AWC_ALLOWED_HOSTS'] = existing['YISHAN_AWC_ALLOWED_HOSTS']
+    else:
+        from urllib.parse import urlsplit
+        ah = [host]
+        if fallback_url:
+            fb_host = urlsplit(fallback_url).hostname
+            if fb_host and fb_host not in ah:
+                ah.append(fb_host)
+        values['YISHAN_AWC_ALLOWED_HOSTS'] = ','.join(ah)
     for key in ('YISHAN_AWC_LOGIN_MAX_ATTEMPTS', 'YISHAN_AWC_LOGIN_WINDOW_SECONDS',
                 'YISHAN_AWC_ENROLL_MAX_ATTEMPTS', 'YISHAN_AWC_ENROLL_WINDOW_SECONDS'):
         if key in existing:
@@ -420,7 +435,7 @@ def deploy_cloud_docker(args, install_dir, public_url, host, json_mode=False):
     log('[云端部署] 检查公网访问地址 …', json_mode)
     wait_health(public_url, timeout=60, insecure=True, json_mode=json_mode, label='公网服务')
 
-    return {
+    result = {
         'ok': True,
         'mode': 'cloud',
         'runtime': 'docker',
@@ -436,11 +451,16 @@ def deploy_cloud_docker(args, install_dir, public_url, host, json_mode=False):
         'superadmin_username': sa_user,
         'static_token_supported': True,
         'notes': ['公网访问统一由 Caddy 提供静态网页与 API 反代，API 端口不直接暴露。']
-            + (['当前为 HTTP + IP 明文模式，仅建议内网或测试使用；正式公网请改用 HTTPS 域名。'] if scheme == 'http' else []),
+            + (['当前为 HTTP + IP 明文模式（备选方案，长期保留），仅建议内网或测试使用；正式公网首选 HTTPS 域名。'] if scheme == 'http' else []),
     }
+    if fallback_url:
+        result['fallback_url'] = fallback_url
+        result['fallback_agent_guide_url'] = f'{fallback_url}/agent-onboarding.md'
+    return result
 
 
-def _nginx_config(install_dir, host, port, api_port, scheme, tls_cert=None, tls_key=None):
+def _nginx_config(install_dir, host, port, api_port, scheme, tls_cert=None, tls_key=None, fallback_url=''):
+    from urllib.parse import urlsplit
     root = (pathlib.Path(install_dir) / 'clients' / 'web' / 'dist').as_posix()
     gzip_block = """    gzip on;
     gzip_vary on;
@@ -458,16 +478,46 @@ def _nginx_config(install_dir, host, port, api_port, scheme, tls_cert=None, tls_
     locations = f"""        location /api/ {{
 {proxy}
         }}
-        location = /health {{ proxy_pass http://127.0.0.1:{api_port}; }}
-        location = /agent-onboarding.md {{ proxy_pass http://127.0.0.1:{api_port}; }}
+        location = /health {{
+            proxy_pass http://127.0.0.1:{api_port};
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }}
+        location = /agent-onboarding.md {{
+            proxy_pass http://127.0.0.1:{api_port};
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }}
         location /assets/ {{ expires 30d; try_files $uri =404; }}
         location / {{ try_files $uri $uri/ /index.html; }}"""
     if scheme == 'https':
+        fallback_block = ''
+        fb = (fallback_url or '').strip().rstrip('/')
+        if fb:
+            parsed = urlsplit(fb)
+            if parsed.scheme == 'http' and parsed.hostname and parsed.hostname != host:
+                fb_port = parsed.port or 80
+                fallback_block = f"""
+server {{
+    listen {fb_port};
+    server_name {parsed.hostname};
+    root {root};
+    index index.html;
+    client_max_body_size 4m;
+{gzip_block}
+{locations}
+}}
+"""
         return f"""server {{
-    listen {port} ssl;
+    listen {port} ssl http2;
     server_name {host};
     ssl_certificate {tls_cert};
     ssl_certificate_key {tls_key};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     root {root};
     index index.html;
     client_max_body_size 4m;
@@ -478,9 +528,14 @@ def _nginx_config(install_dir, host, port, api_port, scheme, tls_cert=None, tls_
 server {{
     listen 80;
     server_name {host};
-    return 301 https://$host$request_uri;
+    location ^~ /.well-known/acme-challenge/ {{
+        root /var/www/certbot;
+    }}
+    location / {{
+        return 301 https://$host$request_uri;
+    }}
 }}
-"""
+{fallback_block}"""
     return f"""server {{
     listen {port};
     server_name {host};
@@ -611,6 +666,9 @@ def deploy_cloud_native(args, install_dir, public_url, host, json_mode=False):
     env_path = install_dir / 'yishan_awc.env'
     existing = read_env_file(env_path)
     sa_user, sa_pw, admin_pw, session_days = resolve_credentials(args, existing, json_mode=json_mode)
+    fallback_url = (getattr(args, 'fallback_url', None) or existing.get('YISHAN_AWC_FALLBACK_URL') or '').strip().rstrip('/')
+    if fallback_url == public_url:
+        fallback_url = ''
     values = {
         'YISHAN_AWC_HOST': '127.0.0.1',
         'YISHAN_AWC_PORT': str(api_port),
@@ -624,6 +682,18 @@ def deploy_cloud_native(args, install_dir, public_url, host, json_mode=False):
         'YISHAN_AWC_ADMIN_PASSWORD': admin_pw,
         'YISHAN_AWC_SESSION_DAYS': str(session_days),
     }
+    if fallback_url:
+        values['YISHAN_AWC_FALLBACK_URL'] = fallback_url
+    if existing.get('YISHAN_AWC_ALLOWED_HOSTS'):
+        values['YISHAN_AWC_ALLOWED_HOSTS'] = existing['YISHAN_AWC_ALLOWED_HOSTS']
+    else:
+        from urllib.parse import urlsplit
+        ah = [host]
+        if fallback_url:
+            fb_host = urlsplit(fallback_url).hostname
+            if fb_host and fb_host not in ah:
+                ah.append(fb_host)
+        values['YISHAN_AWC_ALLOWED_HOSTS'] = ','.join(ah)
     for key in ('YISHAN_AWC_LOGIN_MAX_ATTEMPTS', 'YISHAN_AWC_LOGIN_WINDOW_SECONDS',
                 'YISHAN_AWC_ENROLL_MAX_ATTEMPTS', 'YISHAN_AWC_ENROLL_WINDOW_SECONDS'):
         if key in existing:
@@ -663,7 +733,7 @@ WantedBy=multi-user.target
     health = wait_health(local_base, timeout=40, json_mode=json_mode, label='本机 API 服务')
 
     # 6. Nginx 反向代理与静态托管
-    config_text = _nginx_config(install_dir, host, port, api_port, scheme, tls_cert, tls_key)
+    config_text = _nginx_config(install_dir, host, port, api_port, scheme, tls_cert, tls_key, fallback_url)
     _write_nginx_config(config_text)
     log('[云端部署] Nginx 配置已生效', json_mode)
 
@@ -673,7 +743,7 @@ WantedBy=multi-user.target
     log('[云端部署] 检查公网访问地址 …', json_mode)
     wait_health(public_url, timeout=30, insecure=(scheme == 'https'), json_mode=json_mode, label='公网服务')
 
-    return {
+    result = {
         'ok': True,
         'mode': 'cloud',
         'runtime': 'native',
@@ -689,8 +759,12 @@ WantedBy=multi-user.target
         'superadmin_username': sa_user,
         'static_token_supported': True,
         'notes': ['API 仅监听 127.0.0.1，由 Nginx 对外提供 HTTP/HTTPS 与网页静态文件。']
-        + (['当前为 HTTP + IP 明文模式，仅建议内网或测试使用；正式公网请改用 HTTPS 域名。'] if scheme == 'http' else []),
+        + (['当前为 HTTP + IP 明文模式（备选方案，长期保留），仅建议内网或测试使用；正式公网首选 HTTPS 域名。'] if scheme == 'http' else []),
     }
+    if fallback_url:
+        result['fallback_url'] = fallback_url
+        result['fallback_agent_guide_url'] = f'{fallback_url}/agent-onboarding.md'
+    return result
 
 
 # ---------------- 远程 SSH 部署 ----------------
@@ -779,6 +853,7 @@ def deploy_remote(args, json_mode=False):
         'session_days': args.session_days or 30,
         'tls_cert': args.tls_cert,
         'tls_key': args.tls_key,
+        'fallback_url': getattr(args, 'fallback_url', None),
     }
     remote_cmd = (f"{sudo}python3 {shlex.quote(install_dir + '/scripts/deploy.py')} "
                   f"--mode cloud --yes --json --on-server --config-stdin")
@@ -951,6 +1026,8 @@ def print_success(result):
     print(f"访问地址：{result['url']}")
     print(f"健康检查：{result['health_url']}")
     print(f"Agent 接入说明：{result['agent_guide_url']}")
+    if result.get('fallback_agent_guide_url'):
+        print(f"备选接入说明（HTTP + IP）：{result['fallback_agent_guide_url']}")
     print(f"接入说明文件：{result.get('agent_guide_file_local') or result['agent_guide_file']}")
     if result.get('superadmin_username'):
         print(f"超级管理员：{result['superadmin_username']}（密码为部署时填写/传入的密码）")
@@ -982,6 +1059,7 @@ def parse_args(argv=None):
     p.add_argument('--session-days', type=int, help='登录会话有效天数（默认 30）')
     p.add_argument('--tls-cert', help='native HTTPS 模式的证书文件路径')
     p.add_argument('--tls-key', help='native HTTPS 模式的私钥文件路径')
+    p.add_argument('--fallback-url', help='可选：保留的备选访问地址（如 http://1.2.3.4），与 HTTPS 首选入口并存')
     p.add_argument('--ssh', help='通过 SSH 远程部署，格式 user@host')
     p.add_argument('--ssh-port', type=int, default=22, help='SSH 端口（默认 22）')
     p.add_argument('--ssh-key', help='SSH 私钥路径')
@@ -1137,7 +1215,7 @@ def merge_config_stdin(args):
         raise DeployError('--config-stdin 需要 JSON 对象')
     for key in ('mode', 'host', 'scheme', 'port', 'api_port', 'runtime', 'install_dir',
                 'superadmin_username', 'superadmin_password', 'admin_password',
-                'session_days', 'tls_cert', 'tls_key'):
+                'session_days', 'tls_cert', 'tls_key', 'fallback_url'):
         if getattr(args, key, None) in (None, False, '') and key in data and data[key] is not None:
             setattr(args, key, data[key])
     return args

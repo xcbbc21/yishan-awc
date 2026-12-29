@@ -5,6 +5,7 @@ import Icon from './Icon.vue';
 import { weekdayLabel, parseKey } from '../core/calendar';
 import DayDetail from './DayDetail.vue';
 import SearchDetail from './SearchDetail.vue';
+import SemanticSearchDetail from './SemanticSearchDetail.vue';
 import TaskDetail from './TaskDetail.vue';
 
 const store = useCalendarStore();
@@ -12,6 +13,7 @@ const panel = ref<HTMLElement | null>(null);
 
 const detailTitle = computed(() => {
   if (store.detailMode === 'task') return '任务详情';
+  if (store.detailMode === 'semantic') return 'AI 语义查询';
   if (store.detailMode === 'search') return '搜索结果';
   if (store.detailMode === 'loading') return '工作详情';
   const date = parseKey(store.selectedDay);
@@ -20,6 +22,11 @@ const detailTitle = computed(() => {
 
 const detailSubtitle = computed(() => {
   if (store.detailMode === 'task') return '任务摘要与完整时间线';
+  if (store.detailMode === 'semantic') {
+    if (store.semanticLoading) return '正在理解语义并检索历史记录…';
+    if (store.semanticResult) return `匹配 ${store.semanticResult.total} 项任务 · ${store.semanticResult.model}`;
+    return '自然语言理解与智能总结';
+  }
   if (store.detailMode === 'search') return '全部日期 · ' + store.searchTotal + ' 项任务';
   if (store.detailMode === 'loading') return '加载中…';
   const s = store.detailDaySummary;
@@ -73,7 +80,7 @@ watch(() => [store.detailMode, store.selectedDay, store.selectedTaskId, store.se
           <span v-if="store.todayKey === store.selectedDay" class="today-label">今天</span>
         </template>
         <button v-if="store.selectedTaskId" id="back-btn" type="button" class="btn tiny" @click="backToList">
-          <Icon name="prev" :size="14" />{{ store.filters.query ? '返回搜索结果' : '返回当日' }}
+          <Icon name="prev" :size="14" />{{ store.searchMode === 'semantic' ? '返回语义结果' : (store.filters.query ? '返回搜索结果' : '返回当日') }}
         </button>
       </div>
       <button v-if="store.selectedHour !== null && !store.selectedTaskId" type="button" class="hour-label" @click="store.selectHour(null)">{{ hourLabel }} <Icon name="close" :size="14" /></button>
@@ -90,6 +97,7 @@ watch(() => [store.detailMode, store.selectedDay, store.selectedTaskId, store.se
     <div id="detail-content" @click.capture="rememberOrigin">
       <div v-if="store.detailMode === 'loading'" class="loading-line">正在加载…</div>
       <TaskDetail v-else-if="store.detailMode === 'task'" />
+      <SemanticSearchDetail v-else-if="store.detailMode === 'semantic'" />
       <SearchDetail v-else-if="store.detailMode === 'search'" />
       <DayDetail v-else />
     </div>

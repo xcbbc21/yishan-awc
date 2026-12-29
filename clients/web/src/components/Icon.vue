@@ -14,10 +14,14 @@ const paths = {
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
   sort: 'M3 6h10M3 11h7m-7 5h4m10-11v14m-4-4 4 4 4-4',
   check: 'm4 12 5 5L20 6', close: 'm6 6 12 12M6 18 18 6',
+  copy: 'M9 9h10q1 0 1 1v10q0 1-1 1H9q-1 0-1-1V10q0-1 1-1ZM5 15H4q-1 0-1-1V4q0-1 1-1h10q1 0 1 1v1',
+  external: 'M14 4h6v6M10 14 20 4M18 13v5q0 2-2 2H6q-2 0-2-2V8q0-2 2-2h5',
   batch: 'M8 8h12v12H8zM4 15V4h11m-4 10 2 2 4-4',
   inbox: 'M3 13l3-9h12l3 9v6q0 1-1 1H4q-1 0-1-1zM3 13h6l1 2h4l1-2h6',
   folder: 'M3 6q0-1 1-1h6l2 2h8q1 0 1 1v10q0 1-1 1H4q-1 0-1-1z',
   shield: 'M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3Zm-2.5 9.2 1.8 1.8 3.7-3.8',
+  sparkles: 'M12 3l1.6 4.8a2 2 0 0 0 1.3 1.3L19.7 10.7l-4.8 1.6a2 2 0 0 0-1.3 1.3L12 18.4l-1.6-4.8a2 2 0 0 0-1.3-1.3L4.3 10.7l4.8-1.6a2 2 0 0 0 1.3-1.3L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z',
+  cpu: 'M9 9h6v6H9zM5 7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3',
 };
 defineProps<{ name: keyof typeof paths; size?: number }>();
 </script>

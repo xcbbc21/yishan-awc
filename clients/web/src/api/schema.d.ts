@@ -338,6 +338,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar/semantic-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Semantic Search Calendar */
+        post: operations["semantic_search_calendar_api_v1_calendar_semantic_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calendar/window": {
         parameters: {
             query?: never;
@@ -405,6 +422,76 @@ export interface paths {
         post?: never;
         /** Delete Event */
         delete: operations["delete_event_api_v1_events__event_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/llm/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Llm Providers */
+        get: operations["list_llm_providers_api_v1_llm_providers_get"];
+        put?: never;
+        /** Create Llm Provider */
+        post: operations["create_llm_provider_api_v1_llm_providers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/llm/providers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Llm Provider */
+        post: operations["test_llm_provider_api_v1_llm_providers_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/llm/providers/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Llm Provider */
+        delete: operations["delete_llm_provider_api_v1_llm_providers__provider_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Llm Provider */
+        patch: operations["patch_llm_provider_api_v1_llm_providers__provider_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/llm/providers/{provider_id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Default Llm Provider */
+        post: operations["set_default_llm_provider_api_v1_llm_providers__provider_id__default_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -646,6 +733,143 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** LlmProviderCreate */
+        LlmProviderCreate: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Extra Headers */
+            extra_headers?: {
+                [key: string]: string;
+            };
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /**
+             * Protocol
+             * @default openai_compatible
+             * @enum {string}
+             */
+            protocol: "openai_compatible" | "anthropic" | "gemini";
+            /**
+             * Timeout Seconds
+             * @default 35
+             */
+            timeout_seconds: number;
+        };
+        /** LlmProviderItem */
+        LlmProviderItem: {
+            /**
+             * Api Key Masked
+             * @default
+             */
+            api_key_masked: string;
+            /** Base Url */
+            base_url: string;
+            /** Created At */
+            created_at: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Extra Headers */
+            extra_headers?: {
+                [key: string]: string;
+            };
+            /** Has Api Key */
+            has_api_key: boolean;
+            /** Id */
+            id: string;
+            /** Is Default */
+            is_default: boolean;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            protocol: "openai_compatible" | "anthropic" | "gemini";
+            /** Timeout Seconds */
+            timeout_seconds: number;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** LlmProviderPatch */
+        LlmProviderPatch: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Extra Headers */
+            extra_headers?: {
+                [key: string]: string;
+            } | null;
+            /** Is Default */
+            is_default?: boolean | null;
+            /** Model */
+            model?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Protocol */
+            protocol?: ("openai_compatible" | "anthropic" | "gemini") | null;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+        };
+        /** LlmProviderTestRequest */
+        LlmProviderTestRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Extra Headers */
+            extra_headers?: {
+                [key: string]: string;
+            } | null;
+            /** Model */
+            model?: string | null;
+            /** Protocol */
+            protocol?: ("openai_compatible" | "anthropic" | "gemini") | null;
+            /** Provider Id */
+            provider_id?: string | null;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+        };
+        /** LlmProviderTestResponse */
+        LlmProviderTestResponse: {
+            /** Error */
+            error?: string | null;
+            /** Latency Ms */
+            latency_ms: number;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Reply Preview
+             * @default
+             */
+            reply_preview: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -692,6 +916,86 @@ export interface components {
             role: string;
             /** Username */
             username: string;
+        };
+        /** SemanticInterpretedFilters */
+        SemanticInterpretedFilters: {
+            /** Agent */
+            agent?: string | null;
+            /** Date From */
+            date_from?: string | null;
+            /** Date To */
+            date_to?: string | null;
+            /**
+             * Intent Summary
+             * @default
+             */
+            intent_summary: string;
+            /** Keywords */
+            keywords?: string[];
+            /** Status */
+            status?: string | null;
+        };
+        /** SemanticSearchItem */
+        SemanticSearchItem: {
+            /** Latest Event */
+            latest_event: {
+                [key: string]: unknown;
+            };
+            /** Matched Event Count */
+            matched_event_count: number;
+            /** Reason */
+            reason: string;
+            /** Score */
+            score: number;
+            /** Task */
+            task?: {
+                [key: string]: unknown;
+            } | null;
+            /** Task Id */
+            task_id: string;
+        };
+        /** SemanticSearchRequest */
+        SemanticSearchRequest: {
+            /** Agent */
+            agent?: string | null;
+            /**
+             * Limit
+             * @default 20
+             */
+            limit: number;
+            /** Project */
+            project?: string | null;
+            /** Provider Id */
+            provider_id?: string | null;
+            /** Query */
+            query: string;
+            /** Status */
+            status?: ("running" | "blocked" | "completed" | "failed" | "cancelled") | null;
+        };
+        /** SemanticSearchResponse */
+        SemanticSearchResponse: {
+            /** Answer */
+            answer: string;
+            interpreted_filters: components["schemas"]["SemanticInterpretedFilters"];
+            /** Items */
+            items: components["schemas"]["SemanticSearchItem"][];
+            /** Latency Ms */
+            latency_ms: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "single_pass" | "two_stage" | "empty";
+            /** Model */
+            model: string;
+            /** Provider Id */
+            provider_id: string;
+            /** Provider Name */
+            provider_name: string;
+            /** Query */
+            query: string;
+            /** Total */
+            total: number;
         };
         /** SystemStatus */
         SystemStatus: {
@@ -1435,6 +1739,41 @@ export interface operations {
             };
         };
     };
+    semantic_search_calendar_api_v1_calendar_semantic_search_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SemanticSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     calendar_window_api_v1_calendar_window_get: {
         parameters: {
             query: {
@@ -1607,6 +1946,210 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_llm_providers_api_v1_llm_providers_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProviderItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_llm_provider_api_v1_llm_providers_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmProviderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProviderItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_llm_provider_api_v1_llm_providers_test_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmProviderTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProviderTestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_llm_provider_api_v1_llm_providers__provider_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_llm_provider_api_v1_llm_providers__provider_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmProviderPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProviderItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_default_llm_provider_api_v1_llm_providers__provider_id__default_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProviderItem"];
                 };
             };
             /** @description Validation Error */

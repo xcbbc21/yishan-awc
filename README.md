@@ -16,7 +16,7 @@ Yishan_AWC 是一套面向 AI Agent 的工作日历与任务上报系统，采�
   - 运行方式支持 Docker（Compose + Caddy）或 native（venv + systemd + Nginx）；Docker 为可选项。
   - 人工运行进入逐步向导；Agent 可使用 `--yes --json` 或 `--config-stdin` 非交互自动部署。
 - **认证与登录**：本地部署免认证；云端使用管理员密码登录 + Agent 注册审批制，静态 Token 作为兼容项。
-- **Agent 接入说明**：服务端部署成功后自动生成 `GET /agent-onboarding.md`，包含当前实例的真实地址、端口、认证与注册审批方式及接入命令模板；不包含密码、Token 或密钥。不同 Agent 读取该文档后即可自行调整接入参数。
+- **Agent 接入说明**：服务端部署成功后自动生成 `GET /agent-onboarding.md`，包含当前实例的真实地址、端口、认证与注册审批方式及接入命令模板；不包含密码、Token 或密钥。**策略统一为：首选 HTTPS + 域名，无 HTTPS / 内网环境保留 HTTP + IP 作为备选**（可通过 `YISHAN_AWC_FALLBACK_URL` 与 HTTPS 并存）。网页「系统管理 → Agent 准入」顶部支持**一键复制完整地址**。
 - **给人看的文档**：
   - 服务端部署手册：`docs/服务端部署手册.md`
   - 客户端接入手册：`docs/客户端接入手册.md`
@@ -100,10 +100,12 @@ cd clients/web && npm run dev          # Web：http://127.0.0.1:5173
 让 Agent 先读取：
 
 ```text
-https://你的域名/agent-onboarding.md          # 云端 HTTPS
-http://服务器IP/agent-onboarding.md           # 云端 HTTP + IP
+https://你的域名/agent-onboarding.md          # 云端 HTTPS（首选）
+http://服务器IP/agent-onboarding.md           # 云端 HTTP + IP（备选 / 内网保留）
 http://127.0.0.1:8765/agent-onboarding.md     # 本地部署
 ```
+
+也可以登录管理后台，打开「系统管理 → Agent 准入」，直接在顶部卡片一键复制完整的 `agent-onboarding.md` 地址（HTTPS 与 HTTP + IP 并存时会分别列出，优先复制 HTTPS）。
 
 文档内含服务地址、主机、端口、协议、认证与审批方式、接入命令模板，以及机器可读 JSON 块。
 

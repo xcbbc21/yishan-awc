@@ -320,3 +320,158 @@ data class SafeArtifact(
     val rawUrl: String?,
     val safeUrl: String?
 )
+
+enum class SearchMode(val label: String) {
+    KEYWORD("关键词"),
+    SEMANTIC("AI 语义")
+}
+
+enum class LlmProtocol(val apiValue: String, val label: String) {
+    OPENAI_COMPATIBLE("openai_compatible", "OpenAI 兼容"),
+    ANTHROPIC("anthropic", "Anthropic"),
+    GEMINI("gemini", "Gemini");
+
+    companion object {
+        fun fromApi(value: String?): LlmProtocol =
+            entries.firstOrNull { it.apiValue == value } ?: OPENAI_COMPATIBLE
+    }
+}
+
+data class LlmProviderPreset(
+    val id: String,
+    val label: String,
+    val name: String,
+    val protocol: LlmProtocol,
+    val baseUrl: String,
+    val model: String,
+    val requiresKey: Boolean = true
+) {
+    companion object {
+        val CATALOG: List<LlmProviderPreset> = listOf(
+            LlmProviderPreset("openai", "OpenAI", "OpenAI", LlmProtocol.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-4o-mini"),
+            LlmProviderPreset("deepseek", "DeepSeek", "DeepSeek", LlmProtocol.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1", "deepseek-chat"),
+            LlmProviderPreset("qwen", "通义千问", "通义千问", LlmProtocol.OPENAI_COMPATIBLE, "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
+            LlmProviderPreset("zhipu", "智谱 GLM", "智谱 GLM", LlmProtocol.OPENAI_COMPATIBLE, "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash"),
+            LlmProviderPreset("kimi", "Kimi", "Moonshot Kimi", LlmProtocol.OPENAI_COMPATIBLE, "https://api.moonshot.cn/v1", "moonshot-v1-8k"),
+            LlmProviderPreset("siliconflow", "硅基流动", "硅基流动", LlmProtocol.OPENAI_COMPATIBLE, "https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-72B-Instruct"),
+            LlmProviderPreset("openrouter", "OpenRouter", "OpenRouter", LlmProtocol.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+            LlmProviderPreset("anthropic", "Anthropic", "Anthropic Claude", LlmProtocol.ANTHROPIC, "https://api.anthropic.com/v1", "claude-3-5-sonnet-latest"),
+            LlmProviderPreset("gemini", "Gemini", "Google Gemini", LlmProtocol.GEMINI, "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash"),
+            LlmProviderPreset("ollama", "Ollama 本地", "Ollama 本地", LlmProtocol.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "qwen2.5:14b", requiresKey = false),
+            LlmProviderPreset("custom", "自定义", "", LlmProtocol.OPENAI_COMPATIBLE, "", "", requiresKey = false)
+        )
+    }
+}
+
+@Serializable
+data class LlmProviderItem(
+    val id: String,
+    val name: String,
+    val protocol: String = "openai_compatible",
+    @SerialName("base_url") val baseUrl: String,
+    val model: String,
+    @SerialName("has_api_key") val hasApiKey: Boolean = false,
+    @SerialName("api_key_masked") val apiKeyMasked: String = "",
+    @SerialName("extra_headers") val extraHeaders: Map<String, String> = emptyMap(),
+    @SerialName("timeout_seconds") val timeoutSeconds: Int = 35,
+    @SerialName("is_default") val isDefault: Boolean = false,
+    val enabled: Boolean = true,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("updated_at") val updatedAt: String = ""
+)
+
+@Serializable
+data class LlmProviderCreateRequest(
+    val name: String,
+    val protocol: String = "openai_compatible",
+    @SerialName("base_url") val baseUrl: String,
+    val model: String,
+    @SerialName("api_key") val apiKey: String = "",
+    @SerialName("extra_headers") val extraHeaders: Map<String, String> = emptyMap(),
+    @SerialName("timeout_seconds") val timeoutSeconds: Int = 35,
+    @SerialName("is_default") val isDefault: Boolean = false,
+    val enabled: Boolean = true
+)
+
+@Serializable
+data class LlmProviderPatchRequest(
+    val name: String? = null,
+    val protocol: String? = null,
+    @SerialName("base_url") val baseUrl: String? = null,
+    val model: String? = null,
+    @SerialName("api_key") val apiKey: String? = null,
+    @SerialName("extra_headers") val extraHeaders: Map<String, String>? = null,
+    @SerialName("timeout_seconds") val timeoutSeconds: Int? = null,
+    @SerialName("is_default") val isDefault: Boolean? = null,
+    val enabled: Boolean? = null
+)
+
+@Serializable
+data class DeleteLlmProviderResult(
+    val ok: Boolean = false,
+    val id: String = ""
+)
+
+@Serializable
+data class LlmProviderTestRequest(
+    @SerialName("provider_id") val providerId: String? = null,
+    val protocol: String? = null,
+    @SerialName("base_url") val baseUrl: String? = null,
+    val model: String? = null,
+    @SerialName("api_key") val apiKey: String? = null,
+    @SerialName("extra_headers") val extraHeaders: Map<String, String>? = null,
+    @SerialName("timeout_seconds") val timeoutSeconds: Int? = null
+)
+
+@Serializable
+data class LlmProviderTestResponse(
+    val ok: Boolean = false,
+    @SerialName("latency_ms") val latencyMs: Int = 0,
+    val model: String = "",
+    @SerialName("reply_preview") val replyPreview: String = "",
+    val error: String? = null
+)
+
+@Serializable
+data class SemanticSearchRequest(
+    val query: String,
+    @SerialName("provider_id") val providerId: String? = null,
+    val agent: String? = null,
+    val project: String? = null,
+    val status: String? = null,
+    val limit: Int = 20
+)
+
+@Serializable
+data class SemanticInterpretedFilters(
+    @SerialName("date_from") val dateFrom: String? = null,
+    @SerialName("date_to") val dateTo: String? = null,
+    val agent: String? = null,
+    val status: String? = null,
+    val keywords: List<String> = emptyList(),
+    @SerialName("intent_summary") val intentSummary: String = ""
+)
+
+@Serializable
+data class SemanticSearchItem(
+    @SerialName("task_id") val taskId: String,
+    val score: Int = 0,
+    val reason: String = "",
+    val task: TaskItem? = null,
+    @SerialName("latest_event") val latestEvent: WorkEvent,
+    @SerialName("matched_event_count") val matchedEventCount: Int = 0
+)
+
+@Serializable
+data class SemanticSearchResponse(
+    val query: String = "",
+    @SerialName("provider_id") val providerId: String = "",
+    @SerialName("provider_name") val providerName: String = "",
+    val model: String = "",
+    val answer: String = "",
+    @SerialName("interpreted_filters") val interpretedFilters: SemanticInterpretedFilters = SemanticInterpretedFilters(),
+    val total: Int = 0,
+    val items: List<SemanticSearchItem> = emptyList(),
+    @SerialName("latency_ms") val latencyMs: Int = 0,
+    val mode: String = "single_pass"
+)

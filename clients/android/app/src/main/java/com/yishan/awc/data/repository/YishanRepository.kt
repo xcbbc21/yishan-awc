@@ -12,9 +12,17 @@ import com.yishan.awc.data.model.CalendarSearchResponse
 import com.yishan.awc.data.model.CalendarWindowResponse
 import com.yishan.awc.data.model.DeleteAgentResult
 import com.yishan.awc.data.model.DeleteEventResult
+import com.yishan.awc.data.model.DeleteLlmProviderResult
 import com.yishan.awc.data.model.DeleteTaskResult
 import com.yishan.awc.data.model.HealthInfo
+import com.yishan.awc.data.model.LlmProviderCreateRequest
+import com.yishan.awc.data.model.LlmProviderItem
+import com.yishan.awc.data.model.LlmProviderPatchRequest
+import com.yishan.awc.data.model.LlmProviderTestRequest
+import com.yishan.awc.data.model.LlmProviderTestResponse
 import com.yishan.awc.data.model.LoginResponse
+import com.yishan.awc.data.model.SemanticSearchRequest
+import com.yishan.awc.data.model.SemanticSearchResponse
 import com.yishan.awc.data.model.TaskItem
 import com.yishan.awc.data.model.ThemeMode
 import com.yishan.awc.data.remote.ConditionalResult
@@ -157,4 +165,50 @@ class YishanRepository(
 
     suspend fun deleteAgent(serverUrl: String, token: String, agentId: String): DeleteAgentResult =
         api.deleteAgent(serverUrl, token, agentId)
+
+    suspend fun listLlmProviders(serverUrl: String, token: String): List<LlmProviderItem> =
+        api.listLlmProviders(serverUrl, token)
+
+    suspend fun createLlmProvider(
+        serverUrl: String,
+        token: String,
+        payload: LlmProviderCreateRequest
+    ): LlmProviderItem =
+        api.createLlmProvider(serverUrl, token, payload)
+
+    suspend fun patchLlmProvider(
+        serverUrl: String,
+        token: String,
+        providerId: String,
+        payload: LlmProviderPatchRequest
+    ): LlmProviderItem =
+        api.patchLlmProvider(serverUrl, token, providerId, payload)
+
+    suspend fun deleteLlmProvider(
+        serverUrl: String,
+        token: String,
+        providerId: String
+    ): DeleteLlmProviderResult =
+        api.deleteLlmProvider(serverUrl, token, providerId)
+
+    suspend fun setDefaultLlmProvider(
+        serverUrl: String,
+        token: String,
+        providerId: String
+    ): LlmProviderItem =
+        api.setDefaultLlmProvider(serverUrl, token, providerId)
+
+    suspend fun testLlmProvider(
+        serverUrl: String,
+        token: String,
+        payload: LlmProviderTestRequest
+    ): LlmProviderTestResponse =
+        api.testLlmProvider(serverUrl, token, payload)
+
+    suspend fun semanticSearch(
+        serverUrl: String,
+        token: String,
+        payload: SemanticSearchRequest
+    ): SemanticSearchResponse =
+        api.semanticSearch(serverUrl, token, payload)
 }

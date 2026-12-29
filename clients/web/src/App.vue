@@ -49,7 +49,7 @@ onBeforeUnmount(() => {
 <template>
   <div :inert="store.gateVisible || store.agentsModalOpen">
     <TopBar @filters="filterDialog?.showModal()" />
-    <div class="layout" :class="{ 'detail-first': store.detailMode === 'search' || store.detailMode === 'task' }">
+    <div class="layout" :class="{ 'detail-first': store.detailMode === 'search' || store.detailMode === 'semantic' || store.detailMode === 'task' }">
       <dialog v-if="compact" ref="filterDialog" aria-label="筛选和未结事项" @click.self="filterDialog?.close()">
         <SidebarPanel @close="filterDialog?.close()" />
       </dialog>

@@ -11,11 +11,19 @@ import com.yishan.awc.data.model.CalendarSearchResponse
 import com.yishan.awc.data.model.CalendarWindowResponse
 import com.yishan.awc.data.model.DeleteAgentResult
 import com.yishan.awc.data.model.DeleteEventResult
+import com.yishan.awc.data.model.DeleteLlmProviderResult
 import com.yishan.awc.data.model.DeleteTaskResult
 import com.yishan.awc.data.model.HealthInfo
+import com.yishan.awc.data.model.LlmProviderCreateRequest
+import com.yishan.awc.data.model.LlmProviderItem
+import com.yishan.awc.data.model.LlmProviderPatchRequest
+import com.yishan.awc.data.model.LlmProviderTestRequest
+import com.yishan.awc.data.model.LlmProviderTestResponse
 import com.yishan.awc.data.model.LoginRequest
 import com.yishan.awc.data.model.LoginResponse
 import com.yishan.awc.data.model.LogoutResponse
+import com.yishan.awc.data.model.SemanticSearchRequest
+import com.yishan.awc.data.model.SemanticSearchResponse
 import com.yishan.awc.data.model.TaskItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,6 +59,10 @@ class YishanApiClient(
     private val httpClient: OkHttpClient = defaultOkHttpClient(),
     private val json: Json = defaultJson()
 ) {
+    private val llmHttpClient: OkHttpClient = httpClient.newBuilder()
+        .readTimeout(65, TimeUnit.SECONDS)
+        .build()
+
     private data class CacheEntry(val etag: String, val rawJson: String)
 
     private val cacheLock = Any()
@@ -321,6 +333,107 @@ class YishanApiClient(
             serializer = DeleteAgentResult.serializer()
         )
 
+    suspend fun listLlmProviders(baseUrl: String, token: String): List<LlmProviderItem> =
+        request(
+            baseUrl = baseUrl,
+            path = "/api/v1/llm/providers",
+            token = token,
+            prefix = "加载 AI 模型配置失败：",
+            serializer = ListSerializer(LlmProviderItem.serializer())
+        )
+
+    suspend fun createLlmProvider(
+        baseUrl: String,
+        token: String,
+        payload: LlmProviderCreateRequest
+    ): LlmProviderItem =
+        request(
+            baseUrl = baseUrl,
+            path = "/api/v1/llm/providers",
+            method = "POST",
+            token = token,
+            bodyJson = json.encodeToString(LlmProviderCreateRequest.serializer(), payload),
+            prefix = "创建模型配置失败：",
+            serializer = LlmProviderItem.serializer()
+        )
+
+    suspend fun patchLlmProvider(
+        baseUrl: String,
+        token: String,
+        providerId: String,
+        payload: LlmProviderPatchRequest
+    ): LlmProviderItem =
+        request(
+            baseUrl = baseUrl,
+            path = "/api/v1/llm/providers/${encodePathSegment(providerId)}",
+            method = "PATCH",
+            token = token,
+            bodyJson = json.encodeToString(LlmProviderPatchRequest.serializer(), payload),
+            prefix = "更新模型配置失败：",
+            serializer = LlmProviderItem.serializer()
+        )
+
+    suspend fun deleteLlmProvider(
+        baseUrl: String,
+        token: String,
+        providerId: String
+    ): DeleteLlmProviderResult =
+        request(
+            baseUrl = baseUrl,
+            path = "/api/v1/llm/providers/${encodePathSegment(providerId)}",
+            method = "DELETE",
+            token = token,
+            prefix = "删除模型配置失败：",
+            serializer = DeleteLlmProviderResult.serializer()
+        )
+
+    suspend fun setDefaultLlmProvider(
+        baseUrl: String,
+        token: String,
+        providerId: String
+    ): LlmProviderItem =
+        request(
+            baseUrl = baseUrl,
+            path = "/api/v1/llm/providers/${encodePathSegment(providerId)}/default",
+            method = "POST",
+            token = token,
+            bodyJson = "",
+            prefix = "设置默认模型失败：",
+            serializer = LlmProviderItem.serializer()
+        )
+
+    suspend fun testLlmProvider(
+        baseUrl: String,
+        token: String,
+        payload: LlmProviderTestRequest
+    ): LlmProviderTestResponse =
+        request(
+            baseUrl = baseUrl,
+            path = "/api/v1/llm/providers/test",
+            method = "POST",
+            token = token,
+            bodyJson = json.encodeToString(LlmProviderTestRequest.serializer(), payload),
+            prefix = "测试连通性失败：",
+            clientOverride = llmHttpClient,
+            serializer = LlmProviderTestResponse.serializer()
+        )
+
+    suspend fun semanticSearch(
+        baseUrl: String,
+        token: String,
+        payload: SemanticSearchRequest
+    ): SemanticSearchResponse =
+        request(
+            baseUrl = baseUrl,
+            path = "/api/v1/calendar/semantic-search",
+            method = "POST",
+            token = token,
+            bodyJson = json.encodeToString(SemanticSearchRequest.serializer(), payload),
+            prefix = "AI 语义查询失败：",
+            clientOverride = llmHttpClient,
+            serializer = SemanticSearchResponse.serializer()
+        )
+
     private fun filterQuery(filters: CalendarFilterParams): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         if (!filters.agent.isNullOrBlank()) out["agent"] = filters.agent
@@ -338,6 +451,7 @@ class YishanApiClient(
         token: String = "",
         bodyJson: String? = null,
         prefix: String = "",
+        clientOverride: OkHttpClient? = null,
         serializer: KSerializer<T>
     ): T = withContext(Dispatchers.IO) {
         val url = buildUrl(baseUrl, path, query)
@@ -361,8 +475,9 @@ class YishanApiClient(
             else -> builder.method(method, bodyJson?.toRequestBody(JSON_MEDIA_TYPE))
         }
 
+        val activeClient = clientOverride ?: httpClient
         val response = try {
-            httpClient.newCall(builder.build()).execute()
+            activeClient.newCall(builder.build()).execute()
         } catch (e: IOException) {
             throw ApiException("${prefix}网络错误：${e.localizedMessage ?: "无法连接服务器"}")
         }
@@ -399,8 +514,9 @@ class YishanApiClient(
             builder.header("If-None-Match", cached.etag)
         }
 
+        val activeClient = clientOverride ?: httpClient
         val response = try {
-            httpClient.newCall(builder.build()).execute()
+            activeClient.newCall(builder.build()).execute()
         } catch (e: IOException) {
             throw ApiException("网络错误：${e.localizedMessage ?: "无法连接服务器"}")
         }

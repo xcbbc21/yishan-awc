@@ -23,13 +23,74 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
       <img src="/yishan.svg" alt="" width="34" height="34">
       <h1>Yishan_AWC</h1>
     </div>
-    <div class="search-wrap" role="search">
-      <Icon name="search" />
-      <input ref="search" id="search-input" type="search" placeholder="搜索任务、摘要或成果" aria-label="搜索标题、摘要或成果"
-        autocomplete="off" :value="store.searchInput" @input="store.onSearchInput(($event.target as HTMLInputElement).value)"
-        @keydown.esc.prevent="store.clearSearch()">
-      <button v-if="store.searchInput" id="search-clear" type="button" aria-label="清除搜索" @click="store.clearSearch()"><Icon name="close" /></button>
-      <kbd v-else>/</kbd>
+    <div class="search-wrap" :class="{ 'semantic-active': store.searchMode === 'semantic' }" role="search">
+      <Icon :name="store.searchMode === 'semantic' ? 'sparkles' : 'search'" />
+      <input
+        v-if="store.searchMode === 'keyword'"
+        ref="search"
+        id="search-input"
+        type="search"
+        placeholder="搜索任务、摘要或成果"
+        aria-label="搜索标题、摘要或成果"
+        autocomplete="off"
+        :value="store.searchInput"
+        @input="store.onSearchInput(($event.target as HTMLInputElement).value)"
+        @keydown.esc.prevent="store.clearSearch()"
+      >
+      <input
+        v-else
+        ref="search"
+        id="search-input"
+        type="search"
+        placeholder="用自然语言提问，回车发起 AI 语义查询…"
+        aria-label="自然语言 AI 语义查询"
+        autocomplete="off"
+        :value="store.semanticInput"
+        @input="store.semanticInput = ($event.target as HTMLInputElement).value"
+        @keydown.enter.prevent="store.runSemanticSearch()"
+        @keydown.esc.prevent="store.clearSemanticSearch()"
+      >
+      <button
+        v-if="store.searchMode === 'keyword' && store.searchInput"
+        id="search-clear"
+        type="button"
+        aria-label="清除搜索"
+        @click="store.clearSearch()"
+      ><Icon name="close" /></button>
+      <button
+        v-else-if="store.searchMode === 'semantic' && (store.semanticInput || store.semanticResult)"
+        id="search-clear"
+        type="button"
+        aria-label="清除语义查询"
+        @click="store.clearSemanticSearch()"
+      ><Icon name="close" /></button>
+      <kbd v-else-if="store.searchMode === 'keyword'">/</kbd>
+      <button
+        v-if="store.searchMode === 'semantic'"
+        id="semantic-submit-btn"
+        type="button"
+        class="btn primary tiny semantic-submit"
+        :disabled="store.semanticLoading || !store.semanticInput.trim()"
+        @click="store.runSemanticSearch()"
+      >{{ store.semanticLoading ? '查询中' : 'AI 查询' }}</button>
+      <div class="search-mode-switch" role="tablist" aria-label="搜索模式">
+        <button
+          id="search-mode-keyword"
+          type="button"
+          role="tab"
+          :aria-selected="store.searchMode === 'keyword'"
+          :class="{ active: store.searchMode === 'keyword' }"
+          @click="store.setSearchMode('keyword')"
+        >关键词</button>
+        <button
+          id="search-mode-semantic"
+          type="button"
+          role="tab"
+          :aria-selected="store.searchMode === 'semantic'"
+          :class="{ active: store.searchMode === 'semantic' }"
+          @click="store.setSearchMode('semantic')"
+        ><Icon name="sparkles" :size="12" />AI 语义</button>
+      </div>
     </div>
     <div class="controls">
       <span class="status-line" role="status" :title="store.statusText">
@@ -43,9 +104,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
       <button id="refresh-btn" type="button" class="btn refresh-btn" :class="{ spinning: store.loading || store.refreshing }"
         title="刷新数据" aria-label="刷新数据" @click="store.refreshClick()"><Icon name="refresh" /><span>刷新</span></button>
       <button v-if="store.authRequired && store.loaded" id="agents-btn" type="button" class="btn agents-btn"
-        title="Agent 准入审批与管理员账号密码管理" @click="store.openAgentsModal()">
+        title="Agent 准入、管理员账号与 AI 模型配置" @click="store.openAgentsModal('agents')">
         <Icon name="shield" /><span>系统管理</span>
         <span v-if="store.pendingAgentCount" class="pending-badge">{{ store.pendingAgentCount }}</span>
+      </button>
+      <button v-else-if="!store.authRequired && store.loaded" id="llm-config-btn" type="button" class="btn agents-btn"
+        title="配置自定义 LLM 模型厂商" @click="store.openAgentsModal('llm')">
+        <Icon name="cpu" /><span>AI 模型</span>
       </button>
       <button v-if="store.authRequired" id="key-btn" type="button" class="btn ghost" @click="store.showGate(true)">{{ store.loaded ? '重新登录' : '登录' }}</button>
       <button v-if="store.authRequired && store.loaded" id="logout-btn" type="button" class="btn ghost" @click="store.logout()">退出登录</button>

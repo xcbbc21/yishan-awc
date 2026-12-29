@@ -33,7 +33,7 @@
 - 可通过 GitHub 页面直接下载 APK，或使用 `gh` 命令行下载后通过 `adb install` 安装到手机：
   ```bash
   gh run download --name yishan-awc-android-debug-apk -D ./apk-out
-  adb install -r ./apk-out/yishan-awc-android-v0.5.0-debug.apk
+  adb install -r ./apk-out/yishan-awc-android-v0.6.0-debug.apk
   ```
 
 ## 本地 Android Studio 打开（可选）

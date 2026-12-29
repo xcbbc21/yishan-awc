@@ -3,7 +3,7 @@ import pathlib
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from ...agent_guide import public_base_url, render_agent_guide
+from ...agent_guide import configured_public_url, fallback_base_url, public_base_url, render_agent_guide
 from ...config import APP_VERSION, SERVICE_NAME, auth_required
 from ...migrations import latest_schema_version
 
@@ -19,13 +19,20 @@ _CLIENT_FILES = {
 
 
 @router.get('/health')
-def health():
+def health(request: Request):
+    configured = configured_public_url()
+    effective = configured or str(request.base_url).strip().rstrip('/')
+    fallback = fallback_base_url(effective)
     return {
         'ok': True,
         'service': SERVICE_NAME,
         'version': APP_VERSION,
         'schema_version': latest_schema_version(),
         'auth_required': auth_required(),
+        'public_url': configured or None,
+        'onboarding_url': f'{configured}/agent-onboarding.md' if configured else None,
+        'fallback_url': fallback or None,
+        'fallback_onboarding_url': f'{fallback}/agent-onboarding.md' if fallback else None,
     }
 
 
@@ -33,7 +40,8 @@ def health():
 def agent_onboarding(request: Request):
     """返回给 Agent 读取的动态接入说明（公开、只读、不含敏感信息）。"""
     base = public_base_url(str(request.base_url))
-    return PlainTextResponse(render_agent_guide(base), media_type='text/markdown; charset=utf-8')
+    fallback = fallback_base_url(base)
+    return PlainTextResponse(render_agent_guide(base, fallback), media_type='text/markdown; charset=utf-8')
 
 
 @router.get('/api/v1/client/{filename}', include_in_schema=False, response_class=PlainTextResponse)

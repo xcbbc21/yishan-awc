@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -63,11 +65,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yishan.awc.core.CalendarCore
 import com.yishan.awc.data.model.AgentRecord
+import com.yishan.awc.data.model.LlmProtocol
+import com.yishan.awc.data.model.LlmProviderItem
+import com.yishan.awc.data.model.LlmProviderTestRequest
+import com.yishan.awc.data.model.LlmProviderTestResponse
 import com.yishan.awc.data.model.ThemeMode
 import com.yishan.awc.ui.components.AgentMark
 import com.yishan.awc.ui.components.ConfirmDangerDialog
 import com.yishan.awc.ui.components.EmptyStateCard
 import com.yishan.awc.ui.components.ErrorBanner
+import com.yishan.awc.ui.components.LlmProviderSheet
 import com.yishan.awc.ui.components.TagPill
 import com.yishan.awc.ui.theme.LocalYishanColors
 import com.yishan.awc.ui.viewmodel.MainUiState
@@ -88,6 +95,25 @@ fun ManageScreen(
     onRejectAgent: (String) -> Unit,
     onRevokeAgent: (String) -> Unit,
     onDeleteAgent: (String) -> Unit,
+    onRefreshLlmProviders: () -> Unit,
+    onOpenLlmCreate: () -> Unit,
+    onOpenLlmEdit: (LlmProviderItem) -> Unit,
+    onCloseLlmSheet: () -> Unit,
+    onTestLlmForm: (LlmProviderTestRequest) -> Unit,
+    onSaveLlmProvider: (
+        editingId: String?,
+        name: String,
+        protocol: String,
+        baseUrl: String,
+        model: String,
+        apiKey: String?,
+        timeoutSeconds: Int,
+        isDefault: Boolean,
+        enabled: Boolean
+    ) -> Unit,
+    onTestLlmCard: (String) -> Unit,
+    onSetDefaultLlm: (String) -> Unit,
+    onDeleteLlm: (String) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoRefresh: (Boolean) -> Unit,
     onSetLatestFirst: (Boolean) -> Unit,
@@ -98,7 +124,35 @@ fun ManageScreen(
     var selectedFilter by rememberSaveable { mutableStateOf(AgentFilterTab.ALL) }
     var confirmRevoke by remember { mutableStateOf<AgentRecord?>(null) }
     var confirmDelete by remember { mutableStateOf<AgentRecord?>(null) }
+    var confirmDeleteLlm by remember { mutableStateOf<LlmProviderItem?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
+
+    if (state.llmSheetOpen) {
+        LlmProviderSheet(
+            editing = state.llmEditingProvider,
+            hasNoProviders = state.llmProviders.isEmpty(),
+            saving = state.llmSaving,
+            testing = state.llmTesting,
+            formError = state.llmFormError,
+            testResult = state.llmFormTestResult,
+            onTest = onTestLlmForm,
+            onSave = onSaveLlmProvider,
+            onDismiss = onCloseLlmSheet
+        )
+    }
+
+    confirmDeleteLlm?.let { provider ->
+        ConfirmDangerDialog(
+            title = "删除模型厂商",
+            message = "确定删除「${provider.name}」配置吗？删除后不可恢复。",
+            confirmLabel = "删除",
+            onConfirm = {
+                confirmDeleteLlm = null
+                onDeleteLlm(provider.id)
+            },
+            onDismiss = { confirmDeleteLlm = null }
+        )
+    }
 
     confirmRevoke?.let { agent ->
         val display = if (agent.instanceLabel.isNotBlank()) "${agent.agentName} (${agent.instanceLabel})" else agent.agentName
@@ -194,6 +248,66 @@ fun ManageScreen(
                         onSetAutoRefresh = onSetAutoRefresh,
                         onSetLatestFirst = onSetLatestFirst
                     )
+                }
+
+                // AI LLM Providers section
+                item(key = "llm_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = yc.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "AI 模型厂商（语义查询）",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = yc.textPrimary
+                            )
+                        }
+                        TextButton(onClick = onOpenLlmCreate) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("添加")
+                        }
+                    }
+                }
+
+                if (state.llmProvidersError.isNotBlank()) {
+                    item(key = "llm_error") {
+                        ErrorBanner(message = state.llmProvidersError, onRetry = onRefreshLlmProviders)
+                    }
+                }
+
+                if (state.llmProviders.isEmpty() && !state.llmProvidersLoading) {
+                    item(key = "llm_empty") {
+                        EmptyStateCard(
+                            title = "尚未配置 AI 模型厂商",
+                            subtitle = "与 Web 端共享同一套加密配置，支持 OpenAI 兼容、DeepSeek、通义千问、Anthropic、Gemini 与本地 Ollama。",
+                            actionLabel = "添加模型厂商",
+                            onAction = onOpenLlmCreate
+                        )
+                    }
+                } else {
+                    items(state.llmProviders, key = { "llm_${it.id}" }) { provider ->
+                        LlmProviderCard(
+                            provider = provider,
+                            busy = state.llmBusyId == provider.id,
+                            testResult = state.llmCardTestResults[provider.id],
+                            onSetDefault = { onSetDefaultLlm(provider.id) },
+                            onTest = { onTestLlmCard(provider.id) },
+                            onEdit = { onOpenLlmEdit(provider) },
+                            onDelete = { confirmDeleteLlm = provider }
+                        )
+                    }
                 }
 
                 // Agent Whitelist Header & Filter Tabs
@@ -413,6 +527,128 @@ private fun PreferencesCard(
                     Text("关闭时按状态优先（阻塞 / 进行中置顶）", style = MaterialTheme.typography.labelSmall, color = yc.muted)
                 }
                 Switch(checked = latestFirst, onCheckedChange = onSetLatestFirst)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LlmProviderCard(
+    provider: LlmProviderItem,
+    busy: Boolean,
+    testResult: LlmProviderTestResponse?,
+    onSetDefault: () -> Unit,
+    onTest: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val yc = LocalYishanColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = yc.card,
+        border = BorderStroke(
+            width = if (provider.isDefault) 1.3.dp else 1.dp,
+            color = if (provider.isDefault) yc.primary.copy(alpha = 0.45f) else yc.line
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = provider.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = yc.textPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (provider.isDefault) {
+                    TagPill(text = "默认", accentColor = yc.completed.fg)
+                }
+                TagPill(text = LlmProtocol.fromApi(provider.protocol).label, accentColor = yc.primary)
+            }
+
+            Text(
+                text = "${provider.model} · ${provider.baseUrl}",
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = yc.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = "密钥：${if (provider.hasApiKey) provider.apiKeyMasked else "免密钥"} · 超时 ${provider.timeoutSeconds}s${if (!provider.enabled) " · 已停用" else ""}",
+                style = MaterialTheme.typography.labelSmall,
+                color = yc.muted
+            )
+
+            testResult?.let { res ->
+                val bg = if (res.ok) yc.completed.bg else yc.failed.bg
+                val fg = if (res.ok) yc.completed.fg else yc.failed.fg
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = bg
+                ) {
+                    Text(
+                        text = if (res.ok) {
+                            "连通正常 · ${res.latencyMs}ms · 回复：${res.replyPreview}"
+                        } else {
+                            "测试失败：${res.error ?: "未知错误"}"
+                        },
+                        color = fg,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!provider.isDefault && provider.enabled) {
+                    OutlinedButton(
+                        onClick = onSetDefault,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("设为默认", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onTest,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(if (busy) "测试中" else "测试", style = MaterialTheme.typography.labelSmall)
+                }
+                OutlinedButton(
+                    onClick = onEdit,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("编辑", style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = onDelete,
+                    enabled = !busy,
+                    colors = ButtonDefaults.textButtonColors(contentColor = yc.danger)
+                ) {
+                    Text("删除", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }

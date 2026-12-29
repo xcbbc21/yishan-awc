@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB = str(ROOT / 'data.sqlite3')
 
 SERVICE_NAME = 'yishan_awc'
-APP_VERSION = '0.5.0'
+APP_VERSION = '0.6.0'
 TERMINAL_STATUSES = ('completed', 'failed', 'cancelled')
 ROLES = ('super_admin', 'admin')
 
@@ -26,6 +26,13 @@ def cors_origins():
     留空表示不启用 CORS（同源部署，例如由 Nginx/Caddy 同时托管网页和 /api）。"""
     raw = os.getenv('YISHAN_AWC_CORS_ORIGINS', '')
     return [origin.strip() for origin in raw.split(',') if origin.strip()]
+
+
+def allowed_hosts():
+    """允许访问的 Host 白名单：YISHAN_AWC_ALLOWED_HOSTS 逗号分隔，例如 awc.example.com,1.2.3.4。
+    留空表示不限制 Host；配置后非白名单域名（含未绑定但 A 记录指向同 IP 的域名）返回 421。"""
+    raw = os.getenv('YISHAN_AWC_ALLOWED_HOSTS', '')
+    return [host.strip().lower() for host in raw.split(',') if host.strip()]
 
 
 def trust_proxy_headers():
@@ -103,3 +110,16 @@ def enroll_window_seconds():
     except ValueError:
         n = 600
     return max(10, n)
+
+
+def llm_secret_key() -> str:
+    """API Key 落库认证加密主密钥（可选；未设置时自动在数据库同目录生成 0600 随机密钥文件）。"""
+    return os.getenv('YISHAN_AWC_SECRET_KEY', '').strip()
+
+
+def llm_default_timeout_seconds() -> int:
+    try:
+        n = int(os.getenv('YISHAN_AWC_LLM_TIMEOUT', '45'))
+    except ValueError:
+        n = 45
+    return max(5, min(n, 180))

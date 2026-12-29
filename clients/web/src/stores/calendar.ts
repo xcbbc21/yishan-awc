@@ -9,9 +9,9 @@ import {
   ALL_STATUSES,
 } from '../core/calendar';
 import type {
-  AgentRecord, CalendarDayResponse, CalendarOverviewResponse, CalendarSearchItem,
-  CalendarView, CalendarWindowDay, CalendarWindowResponse, Filters, MonthStats,
-  TaskItem, TaskStatus, WorkEvent,
+  AdminModalSection, AgentRecord, CalendarDayResponse, CalendarOverviewResponse, CalendarSearchItem,
+  CalendarView, CalendarWindowDay, CalendarWindowResponse, Filters, LlmProviderItem, MonthStats,
+  SearchMode, SemanticSearchResponse, TaskItem, TaskStatus, WorkEvent,
 } from '../types';
 
 export const KEY_STORAGE = 'yishan_awc_session_token';
@@ -32,6 +32,10 @@ export const useCalendarStore = defineStore('calendar', () => {
   // ---------------- 认证与连接状态 ----------------
   const key = ref(localStorage.getItem(KEY_STORAGE) || '');
   const authRequired = ref(true);
+  const publicUrl = ref('');
+  const onboardingUrl = ref('');
+  const fallbackUrl = ref('');
+  const fallbackOnboardingUrl = ref('');
   const gateVisible = ref(false);
   const gateCancellable = ref(false);
   const gateError = ref('');
@@ -44,6 +48,19 @@ export const useCalendarStore = defineStore('calendar', () => {
   const agentsBusyId = ref<string | null>(null);
   const agentsError = ref('');
   const agentsModalOpen = ref(false);
+  const adminModalInitialSection = ref<AdminModalSection>('agents');
+
+  // ---------------- LLM 模型厂商与语义查询 ----------------
+  const searchMode = ref<SearchMode>('keyword');
+  const semanticInput = ref('');
+  const semanticLoading = ref(false);
+  const semanticError = ref('');
+  const semanticResult = shallowRef<SemanticSearchResponse | null>(null);
+  const selectedProviderId = ref('');
+  const llmProviders = shallowRef<LlmProviderItem[]>([]);
+  const llmProvidersLoading = ref(false);
+  const llmProvidersError = ref('');
+  const llmBusyId = ref<string | null>(null);
 
   // ---------------- 按需加载数据（shallowRef 避免深度代理大列表） ----------------
   const totalTasks = ref(0);
@@ -105,6 +122,7 @@ export const useCalendarStore = defineStore('calendar', () => {
   let daySeq = 0;
   let taskSeq = 0;
   let searchSeq = 0;
+  let semanticSeq = 0;
 
   // ---------------- 派生数据 ----------------
   const canLoad = computed(() => !authRequired.value || !!key.value);
@@ -179,7 +197,19 @@ export const useCalendarStore = defineStore('calendar', () => {
     return dayTasksRaw.value.find(t => String(t.task_id) === selectedTaskId.value)
       || openTaskRows.value.find(t => String(t.task_id) === selectedTaskId.value)
       || searchItems.value.find(r => r.task_id === selectedTaskId.value)?.task
+      || semanticResult.value?.items.find(r => r.task_id === selectedTaskId.value)?.task
       || null;
+  });
+
+  const enabledLlmProviders = computed(() => llmProviders.value.filter(p => p.enabled));
+  const activeLlmProvider = computed(() => {
+    const list = enabledLlmProviders.value;
+    if (!list.length) return null;
+    if (selectedProviderId.value) {
+      const picked = list.find(p => p.id === selectedProviderId.value);
+      if (picked) return picked;
+    }
+    return list.find(p => p.is_default) || list[0];
   });
 
   const selectedTaskEvents = computed(() => {
@@ -190,9 +220,10 @@ export const useCalendarStore = defineStore('calendar', () => {
     return sortEventsAsc(dayEventsRaw.value.filter(e => String(e.task_id) === selectedTaskId.value));
   });
 
-  const detailMode = computed<'loading' | 'task' | 'search' | 'day'>(() => {
+  const detailMode = computed<'loading' | 'task' | 'semantic' | 'search' | 'day'>(() => {
     if (detailLoading.value) return 'loading';
     if (selectedTaskId.value) return 'task';
+    if (searchMode.value === 'semantic') return 'semantic';
     if (filters.query) return 'search';
     return 'day';
   });
@@ -540,6 +571,9 @@ export const useCalendarStore = defineStore('calendar', () => {
       if (authRequired.value && key.value && !adminStateLoaded) {
         void refreshAdminState();
       }
+      if (!silent && !llmProviders.value.length && canLoad.value) {
+        void loadLlmProviders();
+      }
 
       const [ovRes, winRes, dayRes, taskRes, searchRes] = await Promise.all([
         ovPromise, winPromise, dayPromise, taskPromise, searchPromise,
@@ -646,6 +680,13 @@ export const useCalendarStore = defineStore('calendar', () => {
     searchItems.value = [];
     searchTotal.value = 0;
     searchHasMore.value = false;
+    searchMode.value = 'keyword';
+    semanticInput.value = '';
+    semanticError.value = '';
+    semanticResult.value = null;
+    selectedProviderId.value = '';
+    llmProviders.value = [];
+    llmProvidersError.value = '';
     batchMode.value = false;
     selectedEventIds.clear();
     expandedTaskCards.clear();
@@ -662,11 +703,100 @@ export const useCalendarStore = defineStore('calendar', () => {
     searchInput.value = '';
   }
 
+  function clearSemanticSearch() {
+    semanticSeq += 1;
+    semanticInput.value = '';
+    semanticError.value = '';
+    semanticResult.value = null;
+    semanticLoading.value = false;
+  }
+
+  function setSearchMode(mode: SearchMode) {
+    if (searchMode.value === mode) return;
+    searchMode.value = mode;
+    selectedTaskId.value = null;
+    if (mode === 'semantic') {
+      if (!semanticInput.value && searchInput.value.trim()) {
+        semanticInput.value = searchInput.value.trim();
+      }
+      if (!llmProviders.value.length && !llmProvidersLoading.value) {
+        void loadLlmProviders();
+      }
+    }
+  }
+
+  function selectSemanticProvider(providerId: string) {
+    selectedProviderId.value = providerId;
+  }
+
+  async function runSemanticSearch(queryOverride?: string) {
+    const q = (queryOverride !== undefined ? queryOverride : semanticInput.value).trim();
+    if (!q) {
+      semanticError.value = '请输入自然语言问题后再查询';
+      return;
+    }
+    if (!canLoad.value) {
+      showGate(false);
+      return;
+    }
+    semanticInput.value = q;
+    searchMode.value = 'semantic';
+    selectedTaskId.value = null;
+    semanticError.value = '';
+    semanticLoading.value = true;
+    const seq = ++semanticSeq;
+    try {
+      const providerId = activeLlmProvider.value?.id || undefined;
+      const res = await api.semanticSearch(key.value, {
+        ...currentFilterParams(),
+        query: q,
+        provider_id: providerId,
+        limit: 20,
+      });
+      if (seq !== semanticSeq) return;
+      semanticResult.value = res;
+    } catch (err) {
+      if (seq !== semanticSeq) return;
+      const e = err as ApiError;
+      semanticError.value = e.message || 'AI 语义查询失败';
+      if (e.auth && e.status === 401) {
+        key.value = '';
+        localStorage.removeItem(KEY_STORAGE);
+        api.clearCache();
+        showGate(false, e.message);
+      }
+    } finally {
+      if (seq === semanticSeq) semanticLoading.value = false;
+    }
+  }
+
+  async function loadLlmProviders() {
+    if (!canLoad.value) return;
+    llmProvidersLoading.value = true;
+    llmProvidersError.value = '';
+    try {
+      const list = await api.listLlmProviders(key.value);
+      llmProviders.value = Array.isArray(list) ? list : [];
+      if (selectedProviderId.value && !llmProviders.value.some(p => p.id === selectedProviderId.value && p.enabled)) {
+        selectedProviderId.value = '';
+      }
+    } catch (err) {
+      const e = err as ApiError;
+      llmProvidersError.value = e.message || '加载 AI 模型配置失败';
+      if (e.auth && e.status === 401) showGate(false, e.message);
+    } finally {
+      llmProvidersLoading.value = false;
+    }
+  }
+
   function selectDay(k: string, keepSearch = false) {
     if (selectedDay.value !== k) expandedTaskCards.clear();
     selectedDay.value = k;
     selectedTaskId.value = null;
-    if (!keepSearch) clearSearch();
+    if (!keepSearch) {
+      clearSearch();
+      searchMode.value = 'keyword';
+    }
     selectedHour.value = null;
     const p = parseKey(k);
     if (p && (p.y !== year.value || p.m !== month.value)) {
@@ -874,6 +1004,20 @@ export const useCalendarStore = defineStore('calendar', () => {
     }
   }
 
+  function applyHealthInfo(h: {
+    auth_required?: boolean;
+    public_url?: string | null;
+    onboarding_url?: string | null;
+    fallback_url?: string | null;
+    fallback_onboarding_url?: string | null;
+  }) {
+    authRequired.value = h.auth_required !== false;
+    publicUrl.value = h.public_url || '';
+    onboardingUrl.value = h.onboarding_url || '';
+    fallbackUrl.value = h.fallback_url || '';
+    fallbackOnboardingUrl.value = h.fallback_onboarding_url || '';
+  }
+
   async function start() {
     initDateState();
     setupAutoRefresh();
@@ -883,7 +1027,7 @@ export const useCalendarStore = defineStore('calendar', () => {
       // 已有本地会话 Token 时，/health 与首屏数据并行拉取，消除串行等待
       const healthPromise = api.health()
         .then(h => {
-          authRequired.value = h.auth_required !== false;
+          applyHealthInfo(h);
           if (loaded.value) updateConnectedStatusText();
         })
         .catch(() => { authRequired.value = true; });
@@ -893,7 +1037,7 @@ export const useCalendarStore = defineStore('calendar', () => {
 
     try {
       const health = await api.health();
-      authRequired.value = health.auth_required !== false;
+      applyHealthInfo(health);
     } catch {
       authRequired.value = true;
     }
@@ -955,9 +1099,11 @@ export const useCalendarStore = defineStore('calendar', () => {
     }
   }
 
-  function openAgentsModal() {
+  function openAgentsModal(initialSection?: AdminModalSection) {
+    adminModalInitialSection.value = initialSection || (authRequired.value ? 'agents' : 'llm');
     agentsModalOpen.value = true;
-    void loadAgents();
+    if (authRequired.value) void loadAgents();
+    void loadLlmProviders();
   }
 
   function closeAgentsModal() {
@@ -1010,8 +1156,11 @@ export const useCalendarStore = defineStore('calendar', () => {
   return {
     KEY_STORAGE,
     // state
-    key, authRequired, gateVisible, gateCancellable, gateError, gateUsername, gateInput,
-    userName, userRole, agentList, agentsLoading, agentsBusyId, agentsError, agentsModalOpen,
+    key, authRequired, publicUrl, onboardingUrl, fallbackUrl, fallbackOnboardingUrl,
+    gateVisible, gateCancellable, gateError, gateUsername, gateInput,
+    userName, userRole, agentList, agentsLoading, agentsBusyId, agentsError, agentsModalOpen, adminModalInitialSection,
+    searchMode, semanticInput, semanticLoading, semanticError, semanticResult, selectedProviderId,
+    llmProviders, llmProvidersLoading, llmProvidersError, llmBusyId, enabledLlmProviders, activeLlmProvider,
     totalTasks, totalEvents, windowDays,
     loaded, loading, refreshing, error, statusKind, statusText,
     todayKey, selectedDay, year, month, view, selectedTaskId, filters, searchInput, autoRefresh,
@@ -1027,7 +1176,8 @@ export const useCalendarStore = defineStore('calendar', () => {
     statusLabel, eventTypeLabel, dateTimeShanghai, timeShanghai,
     // actions
     initDateState, setStatus, showGate, hideGate, loadData, submitKey, logout,
-    clearSearch, selectDay, gotoMonth, setView, navigateCalendar, goToday,
+    clearSearch, clearSemanticSearch, setSearchMode, selectSemanticProvider, runSemanticSearch, loadLlmProviders,
+    selectDay, gotoMonth, setView, navigateCalendar, goToday,
     onSearchInput, clearFilters, setAgentFilter, setProjectFilter,
     openTask, backToDay, toggleExpand, loadMoreSearch,
     toggleBatchMode, isEventSelected, setEventSelected, selectAllEvents, exitBatch,

@@ -188,8 +188,14 @@ fun YishanAwcApp(viewModel: MainViewModel) {
 
                                 MainTab.SEARCH -> SearchScreen(
                                     state = state,
+                                    onSetSearchMode = viewModel::setSearchMode,
                                     onSearchInputChanged = viewModel::onSearchInputChanged,
                                     onClearSearch = viewModel::clearSearchInput,
+                                    onSemanticInputChanged = viewModel::onSemanticInputChanged,
+                                    onRunSemanticSearch = viewModel::runSemanticSearch,
+                                    onClearSemanticSearch = viewModel::clearSemanticSearch,
+                                    onSelectSemanticProvider = viewModel::selectSemanticProvider,
+                                    onOpenLlmSettings = viewModel::openLlmManageAndCreate,
                                     onOpenFilterSheet = { viewModel.setFilterSheetOpen(true) },
                                     onToggleStatusFilter = viewModel::toggleStatusFilter,
                                     onClearAgentFilter = { viewModel.setAgentFilter(null) },
@@ -200,11 +206,23 @@ fun YishanAwcApp(viewModel: MainViewModel) {
 
                                 MainTab.MANAGE -> ManageScreen(
                                     state = state,
-                                    onRefreshAgents = { viewModel.loadAgents(silent = false) },
+                                    onRefreshAgents = {
+                                        viewModel.loadAgents(silent = false)
+                                        viewModel.loadLlmProviders(silent = false)
+                                    },
                                     onApproveAgent = viewModel::approveAgent,
                                     onRejectAgent = viewModel::rejectAgent,
                                     onRevokeAgent = viewModel::revokeAgent,
                                     onDeleteAgent = viewModel::deleteAgent,
+                                    onRefreshLlmProviders = { viewModel.loadLlmProviders(silent = false) },
+                                    onOpenLlmCreate = viewModel::openLlmCreateSheet,
+                                    onOpenLlmEdit = viewModel::openLlmEditSheet,
+                                    onCloseLlmSheet = viewModel::closeLlmSheet,
+                                    onTestLlmForm = viewModel::testLlmForm,
+                                    onSaveLlmProvider = viewModel::saveLlmProvider,
+                                    onTestLlmCard = viewModel::testLlmProviderCard,
+                                    onSetDefaultLlm = viewModel::setDefaultLlmProvider,
+                                    onDeleteLlm = viewModel::deleteLlmProvider,
                                     onSetThemeMode = viewModel::setThemeMode,
                                     onSetAutoRefresh = viewModel::setAutoRefresh,
                                     onSetLatestFirst = viewModel::setLatestFirst,

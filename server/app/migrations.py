@@ -197,6 +197,26 @@ def _migration_6_perf_indexes_and_search(c):
     c.execute('CREATE INDEX IF NOT EXISTS idx_events_type_received ON events(event_type, received_at DESC)')
 
 
+def _migration_7_llm_providers(c):
+    """自定义 LLM 模型厂商配置表（API Key 加密存储）。"""
+    c.execute('''CREATE TABLE IF NOT EXISTS llm_providers(
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        protocol TEXT NOT NULL DEFAULT 'openai_compatible',
+        base_url TEXT NOT NULL,
+        model TEXT NOT NULL,
+        api_key_enc TEXT NOT NULL DEFAULT '',
+        api_key_hint TEXT NOT NULL DEFAULT '',
+        extra_headers TEXT NOT NULL DEFAULT '{}',
+        timeout_seconds INTEGER NOT NULL DEFAULT 35,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )''')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_llm_providers_default ON llm_providers(is_default, enabled)')
+
+
 MIGRATIONS = [
     (1, 'baseline schema', _migration_1_baseline),
     (2, 'task timing columns, event apply flags, audit_log', _migration_2_timing_and_audit),
@@ -204,6 +224,7 @@ MIGRATIONS = [
     (4, 'users and sessions for login auth', _migration_4_auth),
     (5, 'user roles and agent whitelist enrollment', _migration_5_agents_and_roles),
     (6, 'performance indexes, structured columns, shanghai day key, data revision', _migration_6_perf_indexes_and_search),
+    (7, 'llm providers config table', _migration_7_llm_providers),
 ]
 
 

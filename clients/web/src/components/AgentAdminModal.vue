@@ -2,16 +2,93 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api, ApiError } from '../api/client';
 import { useCalendarStore } from '../stores/calendar';
-import type { AdminRole, AdminUserItem, AgentRecord, AgentStatus } from '../types';
+import type { AdminModalSection, AdminRole, AdminUserItem, AgentRecord, AgentStatus } from '../types';
 import AgentMark from './AgentMark.vue';
 import Icon from './Icon.vue';
+import LlmProvidersSection from './LlmProvidersSection.vue';
 
-type MainSection = 'agents' | 'users';
 type FilterTab = 'pending' | 'approved' | 'inactive' | 'all';
 
 const store = useCalendarStore();
-const section = ref<MainSection>('agents');
+const section = ref<AdminModalSection>(store.adminModalInitialSection || (store.authRequired ? 'agents' : 'llm'));
 const tab = ref<FilterTab>(store.pendingAgentCount > 0 ? 'pending' : 'all');
+
+interface OnboardingEntry {
+  url: string;
+  label: string;
+  isPrimary: boolean;
+  isHttps: boolean;
+}
+
+const copiedUrl = ref('');
+const copyError = ref('');
+let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+const onboardingEntries = computed<OnboardingEntry[]>(() => {
+  const originUrl = typeof window !== 'undefined' ? `${window.location.origin}/agent-onboarding.md` : '';
+  const candidates: string[] = [];
+  const pushUnique = (raw: string) => {
+    const val = (raw || '').trim();
+    if (val && !candidates.includes(val)) candidates.push(val);
+  };
+  pushUnique(store.onboardingUrl || originUrl);
+  pushUnique(store.fallbackOnboardingUrl);
+  if (store.onboardingUrl && originUrl && originUrl !== store.onboardingUrl) {
+    pushUnique(originUrl);
+  }
+  candidates.sort((a, b) => {
+    const aHttps = a.startsWith('https://') ? 0 : 1;
+    const bHttps = b.startsWith('https://') ? 0 : 1;
+    return aHttps - bHttps;
+  });
+  const hasHttps = candidates.some(u => u.startsWith('https://'));
+  return candidates.map(url => {
+    const isHttps = url.startsWith('https://');
+    if (isHttps) {
+      return { url, label: '首选 · HTTPS + 域名', isPrimary: true, isHttps: true };
+    }
+    if (!store.authRequired) {
+      return { url, label: '本地地址', isPrimary: true, isHttps: false };
+    }
+    if (hasHttps) {
+      return { url, label: '备选 · HTTP + IP', isPrimary: false, isHttps: false };
+    }
+    return { url, label: 'HTTP + IP（备选/内网）', isPrimary: true, isHttps: false };
+  });
+});
+
+async function copyOnboardingUrl(url: string) {
+  copyError.value = '';
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      throw new Error('clipboard unavailable');
+    }
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (!ok) throw new Error('execCommand failed');
+    } catch {
+      copyError.value = '自动复制失败，请手动选中地址复制。';
+      return;
+    }
+  }
+  copiedUrl.value = url;
+  if (copyTimer) clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => {
+    if (copiedUrl.value === url) copiedUrl.value = '';
+  }, 2000);
+}
 
 // ---------------- 管理员账号与改密状态 ----------------
 const users = ref<AdminUserItem[]>([]);
@@ -219,12 +296,19 @@ function switchToSuperAdmin() {
 
 function handleRefresh() {
   if (section.value === 'agents') void store.loadAgents();
+  else if (section.value === 'llm') void store.loadLlmProviders();
   else void loadUsers();
 }
 
+watch(() => store.adminModalInitialSection, (val) => {
+  if (val) section.value = val;
+});
+
 watch(section, (val) => {
-  if (val === 'users' && store.isSuperAdmin && !users.value.length) {
+  if (val === 'users' && store.isSuperAdmin && store.authRequired && !users.value.length) {
     void loadUsers();
+  } else if (val === 'llm' && !store.llmProviders.length) {
+    void store.loadLlmProviders();
   }
 });
 
@@ -236,7 +320,10 @@ function onKeydown(ev: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener('keydown', onKeydown));
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown);
+  if (copyTimer) clearTimeout(copyTimer);
+});
 </script>
 
 <template>
@@ -247,14 +334,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         <div>
           <h2 id="agents-modal-title">系统管理</h2>
           <p class="admin-modal-sub">
-            管理 Agent 白名单准入与管理员账号密码
+            管理 Agent 白名单准入、管理员账号与 AI 语义模型厂商
             <span v-if="store.userName"> · 当前身份：{{ store.userName }}（{{ roleLabel(store.userRole) }}）</span>
           </p>
         </div>
         <div class="admin-modal-head-actions">
           <button type="button" class="btn refresh-btn"
-            :class="{ spinning: section === 'agents' ? store.agentsLoading : usersLoading }"
-            :disabled="section === 'agents' ? store.agentsLoading : usersLoading"
+            :class="{ spinning: section === 'agents' ? store.agentsLoading : (section === 'llm' ? store.llmProvidersLoading : usersLoading) }"
+            :disabled="section === 'agents' ? store.agentsLoading : (section === 'llm' ? store.llmProvidersLoading : usersLoading)"
             @click="handleRefresh()">
             <Icon name="refresh" /><span>刷新</span>
           </button>
@@ -265,19 +352,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       </div>
 
       <div class="admin-section-nav" role="tablist" aria-label="管理模块">
-        <button type="button" role="tab" :aria-selected="section === 'agents'" :class="{ active: section === 'agents' }"
+        <button v-if="store.authRequired" type="button" role="tab" :aria-selected="section === 'agents'" :class="{ active: section === 'agents' }"
           @click="section = 'agents'">
           Agent 准入
           <span v-if="store.pendingAgentCount" class="pending-badge">{{ store.pendingAgentCount }}</span>
         </button>
-        <button type="button" role="tab" :aria-selected="section === 'users'" :class="{ active: section === 'users' }"
+        <button v-if="store.authRequired" type="button" role="tab" :aria-selected="section === 'users'" :class="{ active: section === 'users' }"
           @click="section = 'users'">
           账号与密码
         </button>
+        <button type="button" role="tab" :aria-selected="section === 'llm'" :class="{ active: section === 'llm' }"
+          @click="section = 'llm'">
+          <Icon name="sparkles" :size="14" />AI 模型
+        </button>
       </div>
 
+      <!-- ================= 模块三：AI 模型厂商 ================= -->
+      <LlmProvidersSection v-if="section === 'llm'" />
+
       <!-- ================= 模块一：Agent 准入 ================= -->
-      <template v-if="section === 'agents'">
+      <template v-else-if="section === 'agents'">
         <div class="admin-tabs" role="tablist" aria-label="按审批状态筛选">
           <button type="button" role="tab" :aria-selected="tab === 'pending'" :class="{ active: tab === 'pending' }"
             @click="tab = 'pending'">待审批 <span class="tab-count">{{ counts.pending }}</span></button>
@@ -290,6 +384,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         </div>
 
         <div class="admin-modal-body">
+          <section class="onboarding-card" aria-label="Agent 接入说明地址">
+            <div class="onboarding-card-head">
+              <strong>Agent 接入说明地址（<code>agent-onboarding.md</code>）</strong>
+              <span class="onboarding-card-sub">完整地址一键复制</span>
+            </div>
+            <div class="onboarding-list">
+              <div v-for="entry in onboardingEntries" :key="entry.url" class="onboarding-row" :class="{ primary: entry.isPrimary }">
+                <span class="badge onboarding-badge" :class="entry.isHttps ? 'st-completed' : (entry.isPrimary ? 'st-running' : 'neutral')">{{ entry.label }}</span>
+                <code class="onboarding-url">{{ entry.url }}</code>
+                <div class="onboarding-actions">
+                  <button type="button" class="btn tiny" :class="{ primary: entry.isPrimary, copied: copiedUrl === entry.url }"
+                    @click="copyOnboardingUrl(entry.url)">
+                    <Icon :name="copiedUrl === entry.url ? 'check' : 'copy'" :size="13" />
+                    <span>{{ copiedUrl === entry.url ? '已复制' : '一键复制' }}</span>
+                  </button>
+                  <a :href="entry.url" target="_blank" rel="noopener noreferrer" class="btn tiny ghost onboarding-open">
+                    <Icon name="external" :size="13" />
+                    <span>打开</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+            <p v-if="copyError" class="onboarding-error" role="alert">{{ copyError }}</p>
+            <p class="onboarding-hint">将完整地址发给 Agent 即可自动接入；优先推荐 HTTPS + 域名，内网或无证书环境可保留 HTTP + IP 作为备选。</p>
+          </section>
+
           <div v-if="store.agentsError" class="error-banner" role="alert">
             <span>{{ store.agentsError }}</span>
             <button type="button" class="btn tiny" @click="store.loadAgents()">重试</button>
@@ -297,10 +417,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           <div v-if="store.agentsLoading && !store.agentList.length" class="empty">正在加载 Agent 白名单…</div>
           <div v-else-if="!visibleAgents.length" class="empty">
             <b>{{ tab === 'pending' ? '当前没有待审批的 Agent 申请' : '暂无符合条件的 Agent 记录' }}</b>
-            新 Agent 运行 <code>scripts/onboard.py</code> 提交注册后，会出现在这里等待你批准。
-            <div style="margin-top: 10px;">
-              <a href="/agent-onboarding.md" target="_blank" rel="noopener noreferrer" class="artifact-link">查看当前实例的 Agent 接入指引 →</a>
-            </div>
+            复制上方 <code>agent-onboarding.md</code> 完整地址发给新 Agent，提交注册后会出现在这里等待你批准。
           </div>
           <div v-else class="agent-admin-list">
             <article v-for="item in visibleAgents" :key="item.agent_id" class="agent-admin-card">

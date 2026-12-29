@@ -25,7 +25,8 @@ class PerformanceAndCalendarApiTest(unittest.TestCase):
         os.environ['YISHAN_AWC_KEYS'] = json.dumps({'admin': 'adm', 'Codex': 'codex', 'Gemini': 'gemini'})
         os.environ['YISHAN_AWC_REQUIRE_AUTH'] = '1'
         from server.app.main import create_app, migrate
-        self.assertEqual(migrate(self.db_path), 6)
+        from server.app.migrations import latest_schema_version
+        self.assertEqual(migrate(self.db_path), latest_schema_version())
         self.client = TestClient(create_app())
         self.ah = {'Authorization': 'Bearer adm'}
         self.ch = {'Authorization': 'Bearer codex'}
@@ -84,7 +85,8 @@ class PerformanceAndCalendarApiTest(unittest.TestCase):
         c.execute('COMMIT')
         c.close()
 
-        self.assertEqual(migrate(v5_db), 6)
+        from server.app.migrations import latest_schema_version
+        self.assertEqual(migrate(v5_db), latest_schema_version())
         c2 = sqlite3.connect(v5_db)
         c2.row_factory = sqlite3.Row
         t = c2.execute('SELECT project, title, search_text FROM tasks WHERE id=?', (tid,)).fetchone()
